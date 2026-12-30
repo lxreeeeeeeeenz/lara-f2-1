@@ -74,7 +74,7 @@ struct OffsetManagementView: View {
                         }
                     }
                 }
-            }
+            }.laraCardRow()
         }
         .navigationTitle("Offsets")
         .onAppear(perform: initoffs)

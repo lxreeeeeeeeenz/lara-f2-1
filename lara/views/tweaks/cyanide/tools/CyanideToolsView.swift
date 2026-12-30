@@ -34,7 +34,7 @@ struct CyanideToolsView: View {
                 NavigationLink(destination: JSTweakDocsView(mode: .repo)) {
                     Label("Set Up a Repo", systemImage: "server.rack")
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "System Tools", icon: "wrench.and.screwdriver.fill")) {
                 NavigationLink(destination: CacheCleanerView()) {
@@ -48,6 +48,10 @@ struct CyanideToolsView: View {
                 NavigationLink(destination: SystemInfoView()) {
                     Label("System Info", systemImage: "info.circle.fill")
                 }
+                NavigationLink(destination: TaskManagerView()) {
+                    Label("Task Manager", systemImage: "list.bullet.rectangle.portrait")
+                }
+                .disabled(!mgr.dsready)
                 NavigationLink(destination: PlistEditorHomeView()) {
                     Label("Plist Editor", systemImage: "list.bullet.indent")
                 }
@@ -55,7 +59,7 @@ struct CyanideToolsView: View {
                     Label("Hidden Settings", systemImage: "eye.slash.fill")
                 }
                 .disabled(!mgr.sbxready && !mgr.vfsready)
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Enhancements", icon: "sparkles")) {
                 NavigationLink(destination: JitCandidatesView()) {
@@ -78,7 +82,7 @@ struct CyanideToolsView: View {
                     Label("Folder Size Analyzer", systemImage: "chart.pie.fill")
                 }
                 .disabled(!mgr.sbxready)
-            }
+            }.laraCardRow()
 
             Section {
                 Text("lara already includes RemoteCall Customizer (Performance HUD, Debug Overlay, Upside Down), Wallet Card Art, 3-App Bypass, App Decrypt, JIT Enabler, VarClean, MobileGestalt and Font Overwrite. Those remain in the main Tweaks tab.")
@@ -86,7 +90,7 @@ struct CyanideToolsView: View {
                     .foregroundColor(.secondary)
             } header: {
                 HeaderLabel(text: "Note", icon: "info.circle")
-            }
+            }.laraCardRow()
         }
         .navigationTitle("Cyanide Tools")
     }

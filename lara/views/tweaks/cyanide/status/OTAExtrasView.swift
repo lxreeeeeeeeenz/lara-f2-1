@@ -52,7 +52,7 @@ struct OTAExtrasView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
@@ -67,11 +67,11 @@ struct OTAExtrasView: View {
                     Label(L("Enable OTA Updates + Cleanup"), systemImage: "checkmark.circle")
                 }
                 .disabled(working || !mgr.vfsready)
-            }
+            }.laraCardRow()
 
             Section(footer: Text(L("Modifies launchd's disabled.plist through lara's VFS primitive. Enabling also resets the OTA catalog preference and the MobileGestalt internal flags. Reboot to apply."))) {
                 EmptyView()
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }

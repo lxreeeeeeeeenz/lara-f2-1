@@ -90,7 +90,7 @@ struct SpringBoardView: View {
                         }
                         applyTweaks()
                     }
-                }
+                }.laraCardRow()
                 ForEach($tweakOptions) { $option in
                     if doubleSystemVersion() <= option.maxVers {
                         Section(header: HeaderLabel(text: option.title, icon: option.imageName)) {
@@ -142,7 +142,7 @@ struct SpringBoardView: View {
                                     }
                                 })
                             }
-                        }
+                        }.laraCardRow()
                     }
                 }
             }
@@ -253,44 +253,46 @@ struct SpringBoardView: View {
     
     // MARK: sigh     //UIApplication.shared.alert(title: NSLocalizedString("Successfully applied tweaks", comment: "Successfully applied tweaks"), body: NSLocalizedString("Respring to see changes", comment: "Respring to see changes"))
     func overwriteFile<Value>(typeOfFile: OverwritingFileTypes, fileIdentifier: String, _ value: Value) -> Bool {
-        // find the path and replace the file
-        // springboard option
         if typeOfFile == OverwritingFileTypes.springboard {
-            // springboard tweak being applied
-            if replacementPaths[fileIdentifier] != nil {
+            if fileIdentifier == "HomeBar" {
+                let target = "/System/Library/PrivateFrameworks/MaterialKit.framework/Assets.car"
+                if let hidden = value as? Bool, hidden {
+                    // Corrupting MaterialKit's asset catalog hides the Home Bar;
+                    // the bundled copy restores it.
+                    let result = laramgr.shared.lara_overwritefile(target: target, data: Data("###".utf8))
+                    if !result.ok {
+                        print("failed to hide home bar: \(result.message)")
+                    }
+                    return result.ok
+                } else if let url = Bundle.main.url(forResource: "HomeBarAssets", withExtension: "car"),
+                          let originalCar = try? Data(contentsOf: url) {
+                    let result = laramgr.shared.lara_overwritefile(target: target, data: originalCar)
+                    if !result.ok {
+                        print("failed to restore home bar: \(result.message)")
+                    }
+                    return result.ok
+                } else {
+                    print("HomeBarAssets.car not found in bundle")
+                    return false
+                }
+            }
+
+            if let paths = replacementPaths[fileIdentifier] {
                 var succeeded = true
-                for path in replacementPaths[fileIdentifier]! {
-                    if fileIdentifier == "HomeBar" && value as? Bool == false {
-                        if let url: URL = Bundle.main.url(forResource: "HomeBarAssets", withExtension: "car") {
-                            do {
-                                let replacementCar = try Data(contentsOf: url)
-                                //try MDC.overwriteFile(at: "/System/Library/PrivateFrameworks/" + path, with: replacementCar)
-                            } catch {
-                                print(error.localizedDescription)
-                                succeeded = false
-                            }
-                        } else {
-                            print("Home bar file not found!")
-                            return false
-                        }
-                    } else {
-                        let randomGarbage = Data("###".utf8)
-                        
-                        let result = laramgr.shared.lara_overwritefile(target: "/System/Library/PrivateFrameworks/" + path, data: randomGarbage)
-                        
-                        if result.ok {
-                            print("i hope it worked")
-                        } else {
-                            print("it didn't")
-                        }
-                        
-                        return true
+                for path in paths {
+                    let result = laramgr.shared.lara_overwritefile(
+                        target: "/System/Library/PrivateFrameworks/" + path,
+                        data: Data("###".utf8)
+                    )
+                    if !result.ok {
+                        print("failed to overwrite \(path): \(result.message)")
+                        succeeded = false
                     }
                 }
                 return succeeded
             }
         }
-        
+
         return true
     }
 }

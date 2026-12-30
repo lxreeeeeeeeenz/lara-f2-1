@@ -2,11 +2,10 @@
 //  CylinderSpringBoardView.swift
 //  lara-f2 — Cylinder port (MIT, ryannair05/Cylinder-Reborn)
 //
-//  RemoteCall probe of Cylinder's SpringBoard hook points, the one supporting
-//  hook expressible with existing IMP substitution (-[SBFolderView
-//  iconVisibilityHandling] -> 0), SpringBoard prefs plist export and an
-//  honest statement of what lara's current primitives cannot do (per-frame
-//  in-SpringBoard Lua execution).
+//  Cylinder Live (apply the selected effects to the real home screen as
+//  baked Core Animation animations that SpringBoard's own scroll view
+//  scrubs), plus the RemoteCall probe of Cylinder's SpringBoard hook points,
+//  the legacy visibility hook and the SpringBoard prefs plist export.
 //
 
 import SwiftUI
@@ -21,7 +20,15 @@ struct CylinderSpringBoardView: View {
     @State private var log = ""
     @State private var running = false
     @State private var hookInstalled = false
+    @ObservedObject private var runner = CylinderRunner.shared
     @State private var probeSummary = ""
+
+    private var selectedEffects: [CylinderEffect] {
+        prefs.selected.compactMap { ref in
+            guard let name = ref["effect"], let folder = ref["effectFolder"] else { return nil }
+            return catalog.effects.first { $0.name == name && $0.folder == folder }
+        }
+    }
 
     private let prefsTarget = "/var/mobile/Library/Preferences/com.ryannair05.cylinder.plist"
 
@@ -45,10 +52,43 @@ struct CylinderSpringBoardView: View {
                     }
                     .disabled(!mgr.dsready || mgr.rcrunning || isdebugged())
                 }
-            }
+            }.laraCardRow()
 
-            Section(header: HeaderLabel(text: "RemoteCall Actions", icon: "wrench.and.screwdriver"),
-                    footer: Text("Probe inspects the Objective-C runtime in SpringBoard via lara's RemoteCall. The visibility hook substitutes SBFolderView.iconVisibilityHandling with NSObject.isProxy's IMP (returns 0 / SBIconVisibilityHandlingNone) and is journaled per SpringBoard session for restore. It is a supporting Cylinder hook only and does not animate icons by itself. The prefs export writes the classic com.ryannair05.cylinder.plist via lara's file-write primitives for an in-SpringBoard Cylinder runtime.")) {
+            Section(header: HeaderLabel(text: "Live Home Screen", icon: "sparkles"),
+                    footer: Text(L("Home screen pages only. Apply again after changing effects, speed or layout, or after a respring."))) {
+                CylinderReapplyRow(mgr: mgr, title: "Apply to Home Screen",
+                                   enabled: !running && prefs.enabled && !selectedEffects.isEmpty)
+
+                Button(role: .destructive) {
+                    removeLive()
+                } label: {
+                    Label("Remove from Home Screen", systemImage: "stop.circle")
+                }
+                .disabled(running || runner.step.busy || !mgr.rcready || !runner.installed)
+
+                HStack {
+                    Text(L("Live Effects"))
+                    Spacer()
+                    Text(runner.installed ? L("Installed") : L("Not installed"))
+                        .foregroundColor(runner.installed ? .green : .secondary)
+                }
+                if selectedEffects.isEmpty {
+                    Text(L("Select at least one effect in the Effects Library first."))
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                } else {
+                    Text(selectedEffects.map { $0.name }.joined(separator: ", "))
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                }
+                if !prefs.enabled {
+                    Text(L("Cylinder is switched off on the previous screen."))
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                }
+            }.laraCardRow()
+
+            Section(header: HeaderLabel(text: "RemoteCall Actions", icon: "wrench.and.screwdriver")) {
                 Button {
                     probeHooks()
                 } label: {
@@ -58,21 +98,21 @@ struct CylinderSpringBoardView: View {
                         if running { ProgressView().controlSize(.small) }
                     }
                 }
-                .disabled(running || !mgr.rcready)
+                .disabled(running || runner.step.busy || !mgr.rcready)
 
                 Button {
                     installVisibilityHook()
                 } label: {
                     Label("Install Visibility Hook", systemImage: "eye.slash")
                 }
-                .disabled(running || !mgr.rcready || hookInstalled)
+                .disabled(running || runner.step.busy || !mgr.rcready || hookInstalled)
 
                 Button {
                     restoreVisibilityHook()
                 } label: {
                     Label("Restore Visibility Hook", systemImage: "arrow.uturn.backward")
                 }
-                .disabled(running || !mgr.rcready || !hookInstalled)
+                .disabled(running || runner.step.busy || !mgr.rcready || !hookInstalled)
 
                 HStack {
                     Text(L("Visibility Hook"))
@@ -86,26 +126,25 @@ struct CylinderSpringBoardView: View {
                 } label: {
                     Label("Write Prefs Plist to SpringBoard Domain", systemImage: "doc.badge.gearshape")
                 }
-                .disabled(running || (!mgr.vfsready && !mgr.sbxready))
+                .disabled(running || runner.step.busy || (!mgr.vfsready && !mgr.sbxready))
 
                 if !mgr.vfsready && !mgr.sbxready {
                     Text(L("VFS or sandbox escape must be initialized to write the prefs plist."))
                         .font(.footnote)
                         .foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             if !status.isEmpty {
                 Section {
                     Text(status)
                         .font(.footnote)
                         .textSelection(.enabled)
-                }
+                }.laraCardRow()
             }
 
             if !probes.isEmpty {
-                Section(header: HeaderLabel(text: "Hook Point Probe", icon: "list.bullet.rectangle"),
-                        footer: Text(probeSummary)) {
+                Section(header: HeaderLabel(text: "Hook Point Probe", icon: "list.bullet.rectangle")) {
                     ForEach(probes) { probe in
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: probe.methodFound ? "checkmark.circle.fill" :
@@ -121,28 +160,7 @@ struct CylinderSpringBoardView: View {
                             }
                         }
                     }
-                }
-            }
-
-            Section(header: HeaderLabel(text: "Live Animation Limitation", icon: "exclamationmark.triangle"),
-                    footer: Text("No fake success: Apply for live page-swipe animation is intentionally not exposed here because lara's current primitives cannot run Lua per frame inside SpringBoard. Everything else in this port (Lua 5.5 runtime, bundled scripts, effect/formula selection, in-app preview and validation) works in-process.")) {
-                Text("Cylinder's tweak hooks SpringBoard and evaluates Lua on every page scroll frame. lara's existing primitives are RemoteCall (call existing functions / read-write remote memory / substitute an IMP with another existing IMP) plus VFS/sbx file writes. There is no persistent code-injection or dylib-loading primitive into SpringBoard, and the app's embedded Lua runtime lives in lara's address space, not SpringBoard's. Substituting IMPs with existing functions cannot express the per-frame scroll callback.")
-                    .font(.footnote)
-                    .foregroundColor(.secondary)
-                Text("Exact hook points an in-SpringBoard runtime needs (all probed above):")
-                    .font(.footnote)
-                Text("""
-                • SBFolderView -scrollViewDidScroll:  (run Lua per visible SBIconListView; modern getLeadingVisiblePageIndex:trailingVisiblePageIndex: / iconListViewForPageIndex: / _scrollOffsetForPageAtIndex: and legacy subview walk)
-                • SBIconListView -willRemoveSubview: / -didAddSubview: / -setIconsNeedLayout  (attach/detach icon views, restore before layout)
-                • SBFolderView -iconVisibilityHandling / -updateVisibleColumnRangeWithTotalLists:columnsPerList:iconVisibilityHandling:  (keep offscreen icons visible while transformed)
-                • SBIconView -prepareToCrossfadeImageWithView:anchorPoint:options: / -cleanupAfterCrossfade
-                • SBFluidSwitcherViewController -_temporarilyHideMatchMovedZoomDownAnimationViewAnimated:  (flying icon hand-back)
-                • SpringBoard -applicationDidFinishLaunching:  (defer Lua init until UIScreen is valid)
-                • Darwin notification com.ryannair05.cylinder/settingsChanged  (reload prefs/scripts)
-                • Scripts directory: /Library/Cylinder (53+ bundled scripts, folder/name.lua, relative dofile include/)
-                """)
-                    .font(.system(.caption2, design: .monospaced))
-                    .textSelection(.enabled)
+                }.laraCardRow()
             }
 
             if !log.isEmpty {
@@ -150,12 +168,36 @@ struct CylinderSpringBoardView: View {
                     Text(log)
                         .font(.system(.caption2, design: .monospaced))
                         .textSelection(.enabled)
-                }
+                }.laraCardRow()
             }
         }
         .navigationTitle("SpringBoard Apply & Hooks")
         .onAppear {
             hookInstalled = mgr.rcready ? CylinderSpringBoardBridge.visibilityInstalled : false
+            refreshLiveState()
+        }
+        .onChange(of: runner.step) { step in
+            guard !step.busy, step != .idle else { return }
+            hookInstalled = mgr.rcready ? CylinderSpringBoardBridge.visibilityInstalled : false
+            for line in runner.details.reversed() { appendLog("  \(line)") }
+        }
+    }
+
+    /// Asks SpringBoard whether Cylinder Live is installed (a few remote calls).
+    private func refreshLiveState() {
+        guard mgr.rcready, !mgr.sceneTransitioning, let proc = mgr.sbProc, !running, !runner.step.busy else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let installed = Self.withSession(proc, { CylinderSpringBoardBridge.liveInstalled }) else { return }
+            DispatchQueue.main.async { runner.installed = installed }
+        }
+    }
+
+    private func removeLive() {
+        runInSession(name: "Remove from Home Screen") {
+            let (code, msg) = CylinderSpringBoardBridge.removeLive()
+            return (code == 1 || code == 2, msg)
+        } completion: { ok, _ in
+            if ok { runner.installed = false }
         }
     }
 
@@ -171,10 +213,20 @@ struct CylinderSpringBoardView: View {
         return f
     }()
 
+    /// Holds the RemoteCall session open for the whole of `work`, so leaving
+    /// the app waits for it instead of cutting it off part-way.
+    private static func withSession<T>(_ proc: RemoteCall, _ work: () -> T) -> T? {
+        guard ch_remote_begin_operation() else { return nil }
+        defer { ch_remote_end_operation() }
+        guard !proc.isBroken else { return nil }
+        ch_remote_set_session(proc)
+        return work()
+    }
+
     private func runInSession(name: String,
                               work: @escaping () -> (Bool, String),
                               completion: @escaping (Bool, String) -> Void) {
-        guard mgr.rcready, let proc = mgr.sbProc else {
+        guard mgr.rcready, !mgr.sceneTransitioning, let proc = mgr.sbProc, !proc.isBroken else {
             Alertinator.shared.alert(title: L("RemoteCall Not Ready"),
                                      body: L("Initialize RemoteCall on SpringBoard first (Applying tab)."))
             return
@@ -183,8 +235,10 @@ struct CylinderSpringBoardView: View {
         status = "\(name)…"
         mgr.logmsg("(cyl) \(name)...")
         DispatchQueue.global(qos: .userInitiated).async {
-            ch_remote_set_session(proc)
-            let (ok, msg) = work()
+            // Keeps every RemoteCall line if SpringBoard or the phone goes down.
+            globallogger.setcrashsafe(true)
+            let (ok, msg) = Self.withSession(proc, work) ?? (false, "RemoteCall is shutting down or broken; try again.")
+            globallogger.setcrashsafe(false)
             DispatchQueue.main.async {
                 running = false
                 status = msg

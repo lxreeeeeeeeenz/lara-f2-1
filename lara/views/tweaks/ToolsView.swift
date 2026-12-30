@@ -49,7 +49,7 @@ struct ToolsView: View {
                         .foregroundColor(.secondary)
                 } header: {
                     Text("Status")
-                }
+                }.laraCardRow()
             }
 
             Section {
@@ -79,7 +79,7 @@ struct ToolsView: View {
                 Text("ASLR")
             } footer: {
                 Text("Address Space Layout Randomization. Probably not useful for you.")
-            }
+            }.laraCardRow()
             
             Section {
                 Button("Respring") {
@@ -136,7 +136,7 @@ struct ToolsView: View {
                 }
             } header: {
                 Text("Process")
-            }
+            }.laraCardRow()
 
             Section {
                 HStack {
@@ -160,7 +160,7 @@ struct ToolsView: View {
                 Text("Crasher")
             } footer: {
                 Text("Crashes the selected process")
-            }
+            }.laraCardRow()
 
             Section {
                 Button {
@@ -177,7 +177,7 @@ struct ToolsView: View {
                 Text("Pocket Poster")
             } footer: {
                 Text("Get the needed hashes for Pocket Poster without the need of a PC.")
-            }
+            }.laraCardRow()
             
             Section {
                 HStack {
@@ -251,7 +251,7 @@ struct ToolsView: View {
                 .disabled(!mgr.sbxready)
             } header: {
                 Text("Sandbox")
-            }
+            }.laraCardRow()
         }
         .navigationTitle("Tools")
         .alert("Status", isPresented: .constant(status != nil)) {

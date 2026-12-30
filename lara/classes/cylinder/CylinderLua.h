@@ -33,6 +33,21 @@ int cl_engine_run_frame(CLCylinderEngine *engine,
                         double offset, double screenW, double screenH,
                         unsigned int seed);
 
+/// Replaces the synthetic grid with a real page layout: geometry4 holds
+/// centerX, centerY, width, height per icon and grid2 holds row, column per
+/// icon (page coordinates). Later cl_engine_run_layout_frame calls use it.
+/// Returns 1 on success.
+int cl_engine_set_layout(CLCylinderEngine *engine,
+                         double pageWidth, double pageHeight,
+                         int cols, int rows, int iconCount,
+                         const double *geometry4, const int *grid2);
+/// Runs one frame over the layout set with cl_engine_set_layout, starting
+/// from the page's untouched layout. `scriptIndex` < 0 runs every loaded
+/// script in order (Cylinder's combined mode); otherwise only that script.
+/// Returns 1 if at least one script remains loaded.
+int cl_engine_run_layout_frame(CLCylinderEngine *engine, double offset,
+                               double screenW, double screenH, int scriptIndex);
+
 /// Output entries after the last frame: index 0 is the page, 1..iconCount icons.
 int cl_engine_entry_count(CLCylinderEngine *engine);
 /// Fills 16 transform doubles + position/frame/alpha/row/col/isPage. Returns 1 ok.

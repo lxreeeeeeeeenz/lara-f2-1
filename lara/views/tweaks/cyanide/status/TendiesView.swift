@@ -27,7 +27,7 @@ struct TendiesView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
@@ -42,7 +42,7 @@ struct TendiesView: View {
                     Label(L("Remove All Installed Wallpapers"), systemImage: "trash")
                 }
                 .disabled(working || !mgr.sbxready || added.isEmpty)
-            }
+            }.laraCardRow()
 
             if !added.isEmpty {
                 Section(header: HeaderLabel(text: L("Installed"), icon: "photo.stack")) {
@@ -65,12 +65,12 @@ struct TendiesView: View {
                             .disabled(working)
                         }
                     }
-                }
+                }.laraCardRow()
             }
 
             Section(footer: Text(L("Copies descriptor folders into PosterBoard's extension store with fresh wallpaper ids and restarts PosterBoard. At most 10 wallpapers per install."))) {
                 EmptyView()
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }

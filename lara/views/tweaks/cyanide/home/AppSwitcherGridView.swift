@@ -22,7 +22,7 @@ struct AppSwitcherGridView: View {
                                      disabled: !mgr.rcready, running: running) {
                     run(apply: false)
                 }
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("App Switcher Grid")
@@ -39,6 +39,7 @@ struct AppSwitcherGridView: View {
             status = ok ? L(apply ? "Grid App Switcher enabled for this session."
                                   : "Stock App Switcher restored.")
                         : L("Operation failed or is unavailable on this SpringBoard build.")
+            if ok { TweakProfileStore.shared.update { $0.appSwitcherGridEnabled = apply } }
         }
     }
 }

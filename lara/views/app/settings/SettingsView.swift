@@ -27,352 +27,329 @@ enum logsdisplaymode: String, CaseIterable {
     case content = "Directly in ContentView"
 }
 
+/// Root of the Settings tab: inherits the animated aurora background and
+/// hosts the navigation stack for every pushed screen.
+struct SettingsTabView: View {
+    @EnvironmentObject private var mgr: laramgr
+
+    var body: some View {
+        NavigationStack {
+            SettingsView()
+        }
+        .laraScreen()
+    }
+}
+
 struct SettingsView: View {
     @EnvironmentObject var mgr: laramgr
-    
+    @ObservedObject private var profileStore = TweakProfileStore.shared
+
     @AppStorage("selectedMethod") private var selectedMethod: method = .hybrid
     @AppStorage("keepAlive") private var keepAlive: Bool = false
     @AppStorage("stashKRW") private var stashKRW: Bool = false
     @AppStorage("keepSpringBoardRemoteCallAliveIOS16") private var keepSpringBoardRemoteCallAliveIOS16: Bool = false
-    
-    @State private var dlingkcache: Bool = false
-    @State private var showkcacheimport: Bool = false
-    @State private var importingkcache: Bool = false
+
     @State private var showkcachetips: Bool = false
     @State private var stashingKRWNow: Bool = false
     @State private var refreshingProfile: Bool = false
-    
+
     @AppStorage("logsdisplaymode") private var selectedlogdisplaymode: logsdisplaymode = .toolbar
     @AppStorage("loggerNoBS") private var loggerNoBS: Bool = true
-    
+
     @AppStorage("showFMInTabs") private var showFMInTabs: Bool = true
     @AppStorage("selectedFMAppsDisplayMode") private var selectedFMAppsDisplayMode: fmAppsDisplayMode = .appName
     @AppStorage("fmRecursiveSearch") private var fmRecursiveSearch: Bool = false
-    
+
     @AppStorage("rcDockUnlimited") private var rcDockUnlimited: Bool = false
     @AppStorage("appLanguage") private var appLanguage: String = AppLanguage.system.rawValue
-    
+    @AppStorage("lara.a18_wired_mb") private var a18WiredMB: Int = 2048
+    private var isA18: Bool { String(cString: lara_profile_current_machine()).hasPrefix("iPhone17,") }
+
     var body: some View {
-        NavigationStack {
-            List {
-                Section(header: HeaderLabel(text: "About", icon: "info.circle")) {
-                    AppInfoCell()
-                    NavigationLink("Credits", destination: CreditsView())
+        List {
+            Section {
+                AppInfoCell()
+                NavigationLink {
+                    CreditsView()
+                } label: {
+                    SettingsHubRow(
+                        icon: "heart.text.square.fill",
+                        tint: LaraTheme.accent,
+                        title: L("Credits"),
+                        subtitle: L("Authors, contributors and licenses")
+                    )
                 }
+                NavigationLink {
+                    DeviceReportView()
+                } label: {
+                    SettingsHubRow(
+                        icon: "doc.text.magnifyingglass",
+                        tint: LaraTheme.accent,
+                        title: L("Device Report"),
+                        subtitle: L("Diagnostics for your device and runtime")
+                    )
+                }
+            } header: {
+                HeaderLabel(text: "About", icon: "info.circle")
+            }
+            .laraCardRow()
 
-                Section(header: HeaderLabel(text: "Profile", icon: "arrow.triangle.2.circlepath")) {
-                    Button {
-                        guard !refreshingProfile else { return }
-                        refreshingProfile = true
-                        RemoteProfileUpdater.shared.refreshProfile { ok, status in
-                            DispatchQueue.main.async {
-                                refreshingProfile = false
-                                Alertinator.shared.alert(
-                                    title: ok ? "Profile refreshed" : "Profile refresh failed",
-                                    body: "status=\(status)",
-                                    showCancel: false
-                                ) {}
-                            }
-                        }
-                    } label: {
-                        HStack {
-                            Text("Refresh profile")
-                            Spacer()
-                            if refreshingProfile { ProgressView() }
+            Section {
+                NavigationLink {
+                    SavedTweaksDetailView(mgr: mgr)
+                } label: {
+                    SettingsHubRow(
+                        icon: "bookmark.circle.fill",
+                        tint: LaraTheme.accent,
+                        title: L("Saved Tweaks"),
+                        subtitle: profileStore.activeCount > 0
+                            ? LF("%d active", profileStore.activeCount)
+                            : L("No saved tweaks")
+                    )
+                }
+            } header: {
+                HeaderLabel(text: "Saved Tweaks", icon: "bookmark.circle.fill")
+            }
+            .laraCardRow()
+
+            Section {
+                Button {
+                    guard !refreshingProfile else { return }
+                    refreshingProfile = true
+                    RemoteProfileUpdater.shared.refreshProfile { ok, status in
+                        DispatchQueue.main.async {
+                            refreshingProfile = false
+                            Alertinator.shared.alert(
+                                title: ok ? "Profile refreshed" : "Profile refresh failed",
+                                body: "status=\(status)",
+                                showCancel: false
+                            ) {}
                         }
                     }
-                    .disabled(refreshingProfile)
-                }
-                
-                Section(header: HeaderLabel(text: "Exploit", icon: "ant")) {
-                    Picker("", selection: $selectedMethod) {
-                        ForEach(method.allCases, id: \.self) { method in
-                            Text(L(method.rawValue)).tag(method)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    
-                    NavigationLink("Modify Offsets", destination: OffsetManagementView())
-                }
-                
-                Section(header: HeaderLabel(text: "Language", icon: "globe"), footer: Text("Changes take effect after restarting lara.")) {
-                    Picker("Language", selection: $appLanguage) {
-                        ForEach(AppLanguage.allCases) { lang in
-                            Text(lang.displayName).tag(lang.rawValue)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .onChange(of: appLanguage) { newValue in
-                        AppLanguage.apply(newValue)
-                        Alertinator.shared.alert(
-                            title: "Language Changed",
-                            body: "Restart lara to apply the new language.",
-                            showCancel: false,
-                            actionLabel: "OK"
-                        ) {}
+                } label: {
+                    HStack(spacing: 12) {
+                        SettingsHubRow(
+                            icon: "arrow.triangle.2.circlepath",
+                            tint: LaraTheme.accent,
+                            title: L("Refresh profile"),
+                            subtitle: L("Fetch the latest signed offsets profile")
+                        )
+                        if refreshingProfile { ProgressView() }
                     }
                 }
-                
-                // kernelcache
-                Section {
-                    if !mgr.hasOffsets {
-                        // this does not need to be here any longer, but i'll keep it here anyways.
-                        Button {
-                            guard !dlingkcache else { return }
-                            dlingkcache = true
+                .buttonStyle(.plain)
+                .disabled(refreshingProfile)
+            } header: {
+                HeaderLabel(text: "Profile", icon: "arrow.triangle.2.circlepath")
+            }
+            .laraCardRow()
 
-                            DispatchQueue.global(qos: .userInitiated).async {
-                                let fetched = fetchkcache()
+            Section {
+                Picker("", selection: $selectedMethod) {
+                    ForEach(method.allCases, id: \.self) { method in
+                        Text(L(method.rawValue)).tag(method)
+                    }
+                }
+                .pickerStyle(.segmented)
 
-                                if fetched {
-                                    let dlkc = dlkcache()
-                                    DispatchQueue.main.async {
-                                        mgr.hasOffsets = dlkc
-                                        dlingkcache = false
-                                    }
-                                    return
-                                }
-
-                                DispatchQueue.main.async {
-                                    mgr.hasOffsets = false
-                                    dlingkcache = false
-                                }
-                            }
-                        } label: {
-                            if dlingkcache {
-                                HStack {
-                                    Text("Fetching Kernelcache...")
-                                    Spacer()
-                                    ProgressView()
-                                }
-                            } else {
-                                Text("Fetch Kernelcache")
-                            }
+                NavigationLink {
+                    OffsetManagementView()
+                } label: {
+                    SettingsHubRow(
+                        icon: "slider.horizontal.3",
+                        tint: LaraTheme.accent,
+                        title: L("Modify Offsets"),
+                        subtitle: L("Kernelcache offsets and manual profile values")
+                    )
+                }
+                if isA18 {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Picker("A18 wired memory", selection: $a18WiredMB) {
+                            Text("512 MB").tag(512)
+                            Text("1 GB").tag(1024)
+                            Text("1.5 GB").tag(1536)
+                            Text("2 GB (default)").tag(2048)
                         }
-                        .disabled(dlingkcache || !mgr.dsready)
-                               
-                        LabeledContent(content: {
-                            Button(action: {
-                                showkcachetips.toggle()
-                            }) {
-                                Image(systemName: "info.circle")
-                            }
-                        }) {
-                            Button("Import Kernelcache", action: {
-                                guard !importingkcache else { return }
-                                showkcacheimport = true
-                            })
-                            .disabled(dlingkcache || importingkcache)
+                        .pickerStyle(.menu)
+                        Text(L("A18 devices use a memory-heavy exploit path. Lower this if the exploit gets jetsam-killed; changes apply on the next Run Exploit."))
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            } header: {
+                HeaderLabel(text: "Exploit", icon: "ant")
+            }
+            .laraCardRow()
+
+            Section {
+                Picker("Language", selection: $appLanguage) {
+                    ForEach(AppLanguage.allCases) { lang in
+                        Text(lang.displayName).tag(lang.rawValue)
+                    }
+                }
+                .pickerStyle(.menu)
+                .onChange(of: appLanguage) { newValue in
+                    AppLanguage.apply(newValue)
+                    Alertinator.shared.alert(
+                        title: "Language Changed",
+                        body: "Restart lara to apply the new language.",
+                        showCancel: false,
+                        actionLabel: "OK"
+                    ) {}
+                }
+            } header: {
+                HeaderLabel(text: "Language", icon: "globe")
+            } footer: {
+                Text("Changes take effect after restarting lara.")
+            }
+            .laraCardRow()
+
+            Section {
+                Toggle("Keep Alive", isOn: $keepAlive)
+                    .onChange(of: keepAlive) { _ in
+                        if keepAlive {
+                            if !kaenabled { toggleka() }
+                        } else {
+                            if kaenabled { toggleka() }
                         }
-                    } else {
-                        Button("Remove Kernelcache", action: {
-                            Alertinator.shared.alert(title: "Clear Kernelcache Data?", body: "This will delete all kernelcache data and remove saved offsets. You will have to refetch the data to use lara again.", actionLabel: "Confirm", action: {
-                                clearKcacheData()
-                            })
-                        })
+                    }
+                Toggle("Disable Log Dividers", isOn: $loggerNoBS)
+            } header: {
+                HeaderLabel(text: "App", icon: "gearshape")
+            } footer: {
+                Text("If keep alive is enabled, the app will continue running even if it is minimized.")
+            }
+            .laraCardRow()
+
+            Section {
+                Picker("Display Mode", selection: $selectedFMAppsDisplayMode) {
+                    ForEach(fmAppsDisplayMode.allCases, id: \.self) { mode in
+                        Text(L(mode.rawValue)).tag(mode)
+                    }
+                }
+                .pickerStyle(.menu)
+                Toggle("Recursive Search in File Manager", isOn: $fmRecursiveSearch)
+                Toggle("Show File Manager in Tabs", isOn: $showFMInTabs)
+            } header: {
+                HeaderLabel(text: "File Manager", icon: "folder")
+            } footer: {
+                Text("Display Mode lets you change the way app folders get displayed in the file manager.")
+            }
+            .laraCardRow()
+
+            #if !DISABLE_REMOTECALL
+            Section {
+                Toggle("Stash KRW primitives", isOn: $stashKRW)
+                    .onChange(of: stashKRW) { enabled in
+                        if enabled && isIOS16() {
+                            Alertinator.shared.alert(
+                                title: "iOS 16 Warning",
+                                body: "Saving KRW on iOS 16 is currently unstable. If it fails, manually stash KRW a few more times."
+                            )
+                        }
+                    }
+                if isIOS16() {
+                    Toggle("Keep SpringBoard RemoteCall alive in background", isOn: $keepSpringBoardRemoteCallAliveIOS16)
+                    Text("Warning: If Lara exits while RemoteCall is active, SpringBoard may respring.")
+                        .font(.footnote.weight(.semibold))
                         .foregroundColor(.red)
-                    }
-                } header: {
-                    HeaderLabel(text: "Kernelcache", icon: "cpu")
-                } footer: {
-                    if (!mgr.hasOffsets && (!mgr.dsready || (!mgr.vfsready && !mgr.sbxready))) {
-                        Text("NOTE: You will have to click \"Run Exploit\" before you can fetch kernelcache.\n\nDeleting and refetching kernelcache may fix some issues. Try doing this before opening a GitHub issue or asking for support in our [Discord](https://discord.gg/gw8PcRF3Jr) server.")
-                    } else {
-                        Text("Deleting and refetching kernelcache may fix some issues. Try doing this before opening a GitHub issue or asking for support in our [Discord](https://discord.gg/gw8PcRF3Jr) server.")
-                    }
-                }
-                
-                // tips
-                if showkcachetips {
-                    Section {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("How to obtain a kernelcache (macOS)")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundColor(.primary)
-                            
-                            Text("1. Download the IPSW tool for your device.")
-                            Link("https://github.com/blacktop/ipsw/releases",
-                                 destination: URL(string: "https://github.com/blacktop/ipsw/releases")!)
-                            
-                            Text("2. Extract the archive.")
-                            Text("3. Open Terminal.")
-                            Text("4. Navigate to the extracted folder:")
-                            Text("cd /path/to/ipsw_3.1.671_something_something/")
-                                .font(.system(.caption2, design: .monospaced))
-                                .textSelection(.enabled)
-                                .foregroundColor(.primary)
-                            
-                            Text("5. Extract the kernel:")
-                            Text("./ipsw extract --kernel [drag your ipsw here]")
-                                .font(.system(.caption2, design: .monospaced))
-                                .textSelection(.enabled)
-                                .foregroundColor(.primary)
-                            
-                            Text("6. Get the kernelcache file.")
-                            Text("7. Transfer the kernelcache to your iCloud or iPhone.")
-                            Text("8. Tap the button above and select the kernelcache, for example kernelcache.release.iPhone14,3.")
-                        }
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .padding(.vertical, 4)
-                    }
-                }
-                
-                Section(header: HeaderLabel(text: "App", icon: "gearshape"), footer: Text("If keep alive is enabled, the app will continue running even if it is minimized.")) {
-                    Toggle("Keep Alive", isOn: $keepAlive)
-                        .onChange(of: keepAlive) { _ in
-                            if keepAlive {
-                                if !kaenabled { toggleka() }
-                            } else {
-                                if kaenabled { toggleka() }
-                            }
-                        }
-                    Toggle("Disable Log Dividers", isOn: $loggerNoBS)
-                    Picker("Logs Display", selection: $selectedlogdisplaymode) {
-                        ForEach(logsdisplaymode.allCases, id: \.self) { mode in
-                            Text(L(mode.rawValue)).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                }
-                
-                Section(header: HeaderLabel(text: "File Manager", icon: "folder"), footer: Text("Display Mode lets you change the way app folders get displayed in the file manager.")) {
-                    Picker("Display Mode", selection: $selectedFMAppsDisplayMode) {
-                        ForEach(fmAppsDisplayMode.allCases, id: \.self) { mode in
-                            Text(L(mode.rawValue)).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    Toggle("Recursive Search in File Manager", isOn: $fmRecursiveSearch)
-                    Toggle("Show File Manager in Tabs", isOn: $showFMInTabs)
-                }
-                
-                #if !DISABLE_REMOTECALL
-                Section(header: HeaderLabel(text: "RemoteCall", icon: "syringe")) {
-                    Toggle("Stash KRW primitives", isOn: $stashKRW)
-                        .onChange(of: stashKRW) { enabled in
-                            if enabled && isIOS16() {
+
+                    Button {
+                        guard !stashingKRWNow else { return }
+                        stashingKRWNow = true
+                        mgr.stashKRWToLaunchd { success in
+                            stashingKRWNow = false
+                            if success {
                                 Alertinator.shared.alert(
-                                    title: "iOS 16 Warning",
-                                    body: "Saving KRW on iOS 16 is currently unstable. If it fails, manually stash KRW a few more times."
+                                    title: "KRW Stashed",
+                                    body: "KRW primitives were successfully stashed to launchd."
+                                )
+                            } else {
+                                let error = mgr.rcLastError ?? "Please try manually stashing KRW a few more times."
+                                Alertinator.shared.alert(
+                                    title: "Failed to Stash KRW",
+                                    body: error
                                 )
                             }
                         }
-                    if isIOS16() {
-                        Toggle("Keep SpringBoard RemoteCall alive in background", isOn: $keepSpringBoardRemoteCallAliveIOS16)
-                        Text("Warning: If Lara exits while RemoteCall is active, SpringBoard may respring.")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundColor(.red)
-
-                        Button {
-                            guard !stashingKRWNow else { return }
-                            stashingKRWNow = true
-                            mgr.stashKRWToLaunchd { success in
-                                stashingKRWNow = false
-                                if success {
-                                    Alertinator.shared.alert(
-                                        title: "KRW Stashed",
-                                        body: "KRW primitives were successfully stashed to launchd."
-                                    )
-                                } else {
-                                    let error = mgr.rcLastError ?? "Please try manually stashing KRW a few more times."
-                                    Alertinator.shared.alert(
-                                        title: "Failed to Stash KRW",
-                                        body: error
-                                    )
-                                }
+                    } label: {
+                        if stashingKRWNow {
+                            HStack {
+                                Text("Stashing KRW to launchd...")
+                                Spacer()
+                                ProgressView()
                             }
-                        } label: {
-                            if stashingKRWNow {
-                                HStack {
-                                    Text("Stashing KRW to launchd...")
-                                    Spacer()
-                                    ProgressView()
-                                }
-                            } else {
-                                Text("Stash KRW to launchd now")
-                            }
-                        }
-                        .disabled(!mgr.dsready || mgr.rcrunning || stashingKRWNow)
-                    }
-                    Toggle("Allow >10 dock icons", isOn: $rcDockUnlimited)
-                }
-                #endif
-            }
-            .navigationTitle("Settings")
-            .fileImporter(isPresented: $showkcacheimport, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
-                switch result {
-                case .success(let urls):
-                    guard let url = urls.first else { return }
-                    importingkcache = true
-                    DispatchQueue.global(qos: .userInitiated).async {
-                        var ok = false
-                        let shouldStopAccess = url.startAccessingSecurityScopedResource()
-                        defer {
-                            if shouldStopAccess {
-                                url.stopAccessingSecurityScopedResource()
-                            }
-                        }
-                        let fm = FileManager.default
-                        if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
-                            let dest = docs.appendingPathComponent("kernelcache")
-                            do {
-                                if fm.fileExists(atPath: dest.path) {
-                                    try fm.removeItem(at: dest)
-                                }
-                                try fm.copyItem(at: url, to: dest)
-                                ok = dlkcache()
-                            } catch {
-                                print("failed to import kernelcache: \(error)")
-                                ok = false
-                            }
-                        }
-                        DispatchQueue.main.async {
-                            mgr.hasOffsets = ok
-                            importingkcache = false
+                        } else {
+                            Text("Stash KRW to launchd now")
                         }
                     }
-                case .failure:
-                    break
+                    .disabled(!mgr.dsready || mgr.rcrunning || stashingKRWNow)
                 }
+                Toggle("Allow >10 dock icons", isOn: $rcDockUnlimited)
+            } header: {
+                HeaderLabel(text: "RemoteCall", icon: "syringe")
             }
+            .laraCardRow()
+            #endif
         }
+        .laraScreen()
+        .navigationTitle(L("Settings"))
+        .navigationBarTitleDisplayMode(.large)
     }
-    
-    private func clearKcacheData() {
-        let fm = FileManager.default
-        
-        UserDefaults.standard.removeObject(forKey: "lara.kernelcache_path")
-        UserDefaults.standard.removeObject(forKey: "lara.kernelcache_size")
-        
-        let docsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        let kernelcacheDocPath = docsPath.appendingPathComponent("kernelcache")
-        
-        do {
-            if fm.fileExists(atPath: kernelcacheDocPath.path) {
-                try fm.removeItem(at: kernelcacheDocPath)
-                mgr.logmsg("Deleted kernelcache from Documents")
+}
+
+private struct SettingsHubRow: View {
+    let icon: String
+    let tint: Color
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(tint.opacity(0.24))
+                .frame(width: 36, height: 36)
+                .overlay(
+                    Image(systemName: icon)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(tint)
+                )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
             }
-        } catch {
-            mgr.logmsg("Failed to delete kernelcache: \(error.localizedDescription)")
+            Spacer(minLength: 0)
         }
-        
-        let tempPath = NSTemporaryDirectory()
-        let tempFiles = ["kernelcache.release.ipad", "kernelcache.release.iphone", "kernelcache.release.ipad3", "kernelcache.release.iphone14,3"]
-        
-        for file in tempFiles {
-            let path = tempPath + file
-            do {
-                if fm.fileExists(atPath: path) {
-                    try fm.removeItem(atPath: path)
-                    mgr.logmsg("Deleted temp kernelcache: \(file)")
-                }
-            } catch {
-                mgr.logmsg("Failed to delete \(file): \(error.localizedDescription)")
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct FileManagerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            LaraAnimatedBackground()
+            SantanderView(startPath: "/")
+                .laraScreen()
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay(Circle().stroke(Color.white.opacity(0.12), lineWidth: 1))
             }
+            .padding(.top, 8)
+            .padding(.trailing, 14)
         }
-        
-        mgr.logmsg("Kernelcache data cleared")
-        mgr.hasOffsets = false
+        .preferredColorScheme(.dark)
     }
 }

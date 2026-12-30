@@ -28,7 +28,7 @@ struct SwitcherAutoCloseView: View {
                                      disabled: !mgr.rcready, running: running) {
                     stop()
                 }
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("Switcher Auto-Close")
@@ -49,6 +49,7 @@ struct SwitcherAutoCloseView: View {
             running = false
             status = ok ? L("Auto-close observers installed.")
                         : L("Could not install observers. Check the log.")
+            if ok { TweakProfileStore.shared.update { $0.switcherAutoCloseEnabled = true } }
         }
     }
 
@@ -60,6 +61,7 @@ struct SwitcherAutoCloseView: View {
         } completion: { ok in
             running = false
             status = ok ? L("Switcher cards are kept again.") : L("Stop failed.")
+            if ok { TweakProfileStore.shared.update { $0.switcherAutoCloseEnabled = false } }
         }
     }
 }

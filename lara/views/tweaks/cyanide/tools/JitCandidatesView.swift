@@ -46,7 +46,7 @@ struct JitCandidatesView: View {
                 HeaderLabel(text: "Candidates", icon: "bolt.horizontal.fill")
             } footer: {
                 Text("Only apps whose embedded.mobileprovision allows get-task-allow are listed. lara attaches as a debugger and detaches, which lets the app use JIT until it quits. Only works for apps signed with a development profile.")
-            }
+            }.laraCardRow()
 
             Section {
                 if loading && apps.isEmpty {
@@ -94,7 +94,7 @@ struct JitCandidatesView: View {
                 }
             } header: {
                 HeaderLabel(text: "get-task-allow Apps", icon: "checkmark.seal")
-            }
+            }.laraCardRow()
         }
         .navigationTitle("JIT Enabler")
         .onAppear {
@@ -143,8 +143,10 @@ struct JitCandidatesView: View {
                 return
             }
             DispatchQueue.global(qos: .userInitiated).async {
-                let err: Int32 = app.bundleID.withCString { cstr in
-                    enable_jit(sbProc, cstr)
+                let err: Int32 = app.executable.withCString { exec in
+                    app.bundlePath.withCString { path in
+                        enable_jit(sbProc, exec, path)
+                    }
                 }
                 DispatchQueue.main.async {
                     enablingID = nil

@@ -108,8 +108,8 @@ int cl_sb_probe_hooks_json(char *out, int cap)
         [rows addObject:@{
             @"class": [NSString stringWithUTF8String:clsName],
             @"selector": selName ? [NSString stringWithUTF8String:selName] : @"",
-            @"classFound": @(cls != 0),
-            @"methodFound": @(method != 0),
+            @"classFound": (cls != 0) ? @YES : @NO,
+            @"methodFound": (method != 0) ? @YES : @NO,
             @"imp": imp ? cl_hex64(imp) : @"",
         }];
     }

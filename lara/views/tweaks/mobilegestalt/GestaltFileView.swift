@@ -27,13 +27,13 @@ struct GestaltFileView: View {
                     Button("Export Current MobileGestalt", action: {
                         mgCurrentExport()
                     })
-                }
+                }.laraCardRow()
                 
                 Section(header: HeaderLabel(text: "CacheExtra", icon: "doc")) {
                     ForEach(mgCacheExtra.keys.sorted(), id: \.self) { key in
                         GestaltKeyRow(key: key, value: mgCacheExtra[key])
                     }
-                }
+                }.laraCardRow()
             }
             .navigationTitle("Gestalt File")
             .onAppear {

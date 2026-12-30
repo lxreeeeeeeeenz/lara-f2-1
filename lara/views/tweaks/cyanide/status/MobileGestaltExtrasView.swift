@@ -53,7 +53,7 @@ struct MobileGestaltExtrasView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Extras"), icon: "gearshape.2")) {
                 Toggle(L("Disable Wallpaper Parallax"), isOn: parallaxBinding())
@@ -61,7 +61,7 @@ struct MobileGestaltExtrasView: View {
                     .disabled(!greenTeaAvailable())
                 Toggle(L("iPadOS Interface (Risky)"), isOn: ipadBinding())
                 Toggle(L("Internal Features"), isOn: internalBinding())
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Apply"), icon: "checkmark.circle")) {
                 Button {
@@ -80,11 +80,11 @@ struct MobileGestaltExtrasView: View {
                     Label(L("Restore Original Cache"), systemImage: "arrow.counterclockwise")
                 }
                 .disabled(working || !mgr.sbxready || !fm.fileExists(atPath: originalURL.path))
-            }
+            }.laraCardRow()
 
             Section(footer: Text(L("These keys modify the MobileGestalt cache. A reboot is required. Keep a backup; enabling the iPadOS interface is risky and unsupported with an alphanumeric passcode."))) {
                 EmptyView()
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }

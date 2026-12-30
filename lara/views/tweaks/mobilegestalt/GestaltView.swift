@@ -34,7 +34,7 @@ struct GestaltView: View {
     
     let mgr: laramgr
     @State private var mgCurrentDict: NSMutableDictionary = NSMutableDictionary()
-    @State private var isGestaltVaild: Bool = false
+    @State private var isGestaltValid: Bool = false
     
     @State private var showgestaltwarn: Bool = false
     @State private var mgSubtype: Int = 0
@@ -62,7 +62,7 @@ struct GestaltView: View {
                     } label: {
                         Text("Reset Tweaks")
                     }
-                }
+                }.laraCardRow()
                 
                 // artwork tweaks will be added when applying mobilegestalt because there's no "toggleable" bindings.
                 Section(header: HeaderLabel(text: "Device Artwork", icon: "paintbrush.pointed")) {
@@ -98,7 +98,7 @@ struct GestaltView: View {
                     if mgEnableDeviceName {
                         TextField("Device Name", text: $mgDeviceName)
                     }
-                }
+                }.laraCardRow()
                 
                 // basic tweak toggles
                 Section(header: HeaderLabel(text: "Software-Oriented Features", icon: "gearshape")) {
@@ -108,7 +108,7 @@ struct GestaltView: View {
                     PlainToggle(text: "Charge Limit", icon: "battery.100.bolt", minSupportedVersion: 17.0, isOn: mgKeyBinding(["37NVydb//GP/GrhuTN+exg"]))
                     PlainToggle(text: "Boot Chime", icon: "speaker.wave.3", isOn: mgKeyBinding(["QHxt+hGLaBPbQJbXiUJX3w"]))
                     PlainToggle(text: "Liquid Glass LPM", icon: "app.background.dotted", minSupportedVersion: 19.0, isOn: mgKeyBinding(["SAGvsp6O6kAQ4fEfDJpC4Q"]))
-                }
+                }.laraCardRow()
                 
                 Section(header: HeaderLabel(text: "Hardware-Oriented Features", icon: "iphone")) {
                     PlainToggle(text: "Camera Control", icon: "camera.shutter.button", minSupportedVersion: 18.0, isOn: mgKeyBinding(["CwvKxM2cEogD3p+HYgaW0Q", "oOV1jhJbdV3AddkcCg0AEA"]))
@@ -118,7 +118,7 @@ struct GestaltView: View {
                         PlainToggle(text: "Enable Tap to Wake", icon: "hand.tap", isOn: mgKeyBinding(["yZf3GTRMGTuwSV/lD7Cagw"]))
                     }
                     PlainToggle(text: "Pulse Width Modulation", icon: "eye", minSupportedVersion: 19.0, isOn: mgKeyBinding(["6IejgN+1Fmu5/QrZFOIeNw"]))
-                }
+                }.laraCardRow()
                 
                 // some odd bindings in here that i dislike.
                 Section(header: HeaderLabel(text: "Eligibility", icon: "checklist")) {
@@ -161,7 +161,7 @@ struct GestaltView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                }
+                }.laraCardRow()
                 
                 Section(header: HeaderLabel(text: "iPadOS Features", icon: "ipad")) {
                     let cacheExtra = mgCurrentDict["CacheExtra"] as? NSMutableDictionary
@@ -173,13 +173,13 @@ struct GestaltView: View {
                     }
                     PlainToggle(text: "iPadOS UI", icon: "ipad", infoType: .warning, infoMessage: "This is a very dangerous tweak to use! If you use an alphanumeric passcode, DO NOT USE THIS TWEAK AT ALL! Please do not turn off \"Show Dock In Stage Manager\" or your device will BOOTLOOP when rotating to landscape! With these two things in mind, you may experience general instability, or other major issues such as app data randomly disappearing. But I guess some funny multitasking features that still make the device relatively unusable are cool? Whatever dude, I'm not here to tell you how to use your own device.", isOn: mgTrollPadBinding())
                         .disabled(cacheExtra?["+3Uf0Pm5F8Xy7Onyvko0vA"] as? String != "iPhone")
-                }
+                }.laraCardRow()
                 
                 Section(header: HeaderLabel(text: "Internal", icon: "ant")) {
                     PlainToggle(text: "Internal Storage", icon: "externaldrive", isOn: mgKeyBinding(["LBJfwOEzExRxzlAnSuI7eg"]))
                     PlainToggle(text: "Internal Features", icon: "gearshape", isOn: mgInternalStuffBinding())
                     PlainToggle(text: "Metal HUD in All Apps", icon: "terminal", isOn: mgKeyBinding(["EqrsVvjcYDdxHBiQmGhAWw"]))
-                }
+                }.laraCardRow()
                 
                 Section {
                     PlainToggle(
@@ -237,7 +237,7 @@ struct GestaltView: View {
                     )
                 } header: {
                     HeaderLabel(text: "UI Tweaks", icon: "eye")
-                }
+                }.laraCardRow()
                 
                 Section {
                     PlainToggle(
@@ -286,7 +286,7 @@ struct GestaltView: View {
                     )
                 } header: {
                     HeaderLabel(text: "SpringBoard", icon: "gear")
-                }
+                }.laraCardRow()
 
                 Section {
                     PlainToggle(
@@ -326,7 +326,7 @@ struct GestaltView: View {
                     )
                 } header: {
                     HeaderLabel(text: "Debug", icon: "ladybug")
-                }
+                }.laraCardRow()
             }
             .navigationTitle("MobileGestalt")
             .toolbar {
@@ -412,7 +412,7 @@ struct GestaltView: View {
         }
     }
     
-    private func vaildateCacheExtra(_ dict: NSMutableDictionary) -> Bool {
+    private func validateCacheExtra(_ dict: NSMutableDictionary) -> Bool {
         guard let cacheExtra = dict["CacheExtra"] as? NSMutableDictionary else { return false }
         return !cacheExtra.allKeys.isEmpty
     }
@@ -432,7 +432,7 @@ struct GestaltView: View {
             }
             
             // then, check to make sure it's actually valid
-            if !vaildateCacheExtra(mgCurrentDict) { throw "MobileGestalt is not vaild! Please restart the app." }
+            if !validateCacheExtra(mgCurrentDict) { throw "MobileGestalt is not valid! Please restart the app." }
             
             // bro please dont bootloop
             let mgData = try verifyPlist(mgCurrentDict, targetPath: mgCurrentPath)

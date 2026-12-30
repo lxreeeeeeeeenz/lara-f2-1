@@ -72,7 +72,7 @@ struct QuickLoaderView: View {
                 if let status, !status.isEmpty {
                     Text(L(status))
                 }
-            }
+            }.laraCardRow()
 
             Section {
                 Button {
@@ -107,7 +107,7 @@ struct QuickLoaderView: View {
                 HeaderLabel(text: "Script", icon: "doc.text")
             } footer: {
                 Text("Scripts run locally in JavaScriptCore. Only load scripts you trust: they have the same RemoteCall access as lara.")
-            }
+            }.laraCardRow()
 
             if !params.isEmpty {
                 Section {
@@ -122,7 +122,7 @@ struct QuickLoaderView: View {
                     }
                 } header: {
                     HeaderLabel(text: "Parameters", icon: "slider.horizontal.3")
-                }
+                }.laraCardRow()
             }
 
             Section {
@@ -148,14 +148,14 @@ struct QuickLoaderView: View {
                 .disabled(!runtime.running)
             } header: {
                 HeaderLabel(text: "Actions", icon: "play.fill")
-            }
+            }.laraCardRow()
 
             if let lastRunOK {
                 Section {
                     Text(L(lastRunOK ? "Last run completed." : "Last run failed. Check the log."))
                         .foregroundColor(lastRunOK ? .green : .red)
                         .font(.footnote)
-                }
+                }.laraCardRow()
             }
         }
         .navigationTitle("QuickLoader")

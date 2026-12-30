@@ -38,7 +38,7 @@ struct FluidityTweakView: View {
                 HeaderLabel(text: "App Animation Speed", icon: "speedometer")
             } footer: {
                 Text(L("1.00x = stock. Lower values make app open/close animations slower and smoother; higher values make them faster. Range 0.15x–3.00x. Settings are saved automatically."))
-            }
+            }.laraCardRow()
 
             Section {
                 Button {
@@ -93,7 +93,7 @@ struct FluidityTweakView: View {
                 HeaderLabel(text: "Apply", icon: "checkmark.circle")
             } footer: {
                 Text(L("Applies live to SpringBoard via RemoteCall without respring. Each apply divides SpringBoard's current response values by the chosen speed; use Reset to restore the stock values captured on first apply."))
-            }
+            }.laraCardRow()
 
             Section {
                 HStack(spacing: 8) {
@@ -110,7 +110,7 @@ struct FluidityTweakView: View {
                 }
             } header: {
                 HeaderLabel(text: "Status", icon: "info.circle")
-            }
+            }.laraCardRow()
 
             if !controller.currentValues.isEmpty {
                 Section {
@@ -130,7 +130,7 @@ struct FluidityTweakView: View {
                     }
                 } header: {
                     HeaderLabel(text: "Read Values", icon: "list.bullet.rectangle")
-                }
+                }.laraCardRow()
             }
 
             if controller.hasBaseline {
@@ -153,7 +153,7 @@ struct FluidityTweakView: View {
                     HeaderLabel(text: "Reset Data", icon: "arrow.counterclockwise")
                 } footer: {
                     Text(L("Stock response values are captured the first time you apply or read and are used by Reset to restore SpringBoard without respringing."))
-                }
+                }.laraCardRow()
             }
         }
         .navigationTitle(L("Fluidity"))
@@ -193,7 +193,7 @@ struct FluidityTweakView: View {
             HeaderLabel(text: "RemoteCall", icon: "terminal")
         } footer: {
             Text(L("Fluidity uses lara's existing SpringBoard RemoteCall session and applies settings live without respring."))
-        }
+        }.laraCardRow()
     }
 
     @ViewBuilder

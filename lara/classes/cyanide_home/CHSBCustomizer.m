@@ -5,6 +5,7 @@
 #import "CHome.h"
 #import "CHInternal.h"
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 #import <stdio.h>
 #import <string.h>
 #import <unistd.h>
@@ -557,6 +558,72 @@ int ch_sbcustomizer_hide_home_labels(void)
     uint64_t iconCtrl = cls ? r_msg2(cls, "sharedInstance", 0, 0, 0, 0) : 0;
     if (!r_is_objc_ptr(iconCtrl)) { ch_logf("[SBC] labels: no SBIconController\n"); return 0; }
     return hide_home_icon_labels(iconCtrl);
+}
+
+static bool set_shows_labels_for_location(uint64_t provider, const char *locName, bool shows);
+
+bool ch_sbcustomizer_set_home_labels_hidden(bool hidden)
+{
+    uint64_t cls = r_class("SBIconController");
+    uint64_t iconCtrl = cls ? r_msg2(cls, "sharedInstance", 0, 0, 0, 0) : 0;
+    if (!r_is_objc_ptr(iconCtrl)) {
+        ch_logf("[SBC] labels: no SBIconController\n");
+        return false;
+    }
+    uint64_t mgr = try_msg0(iconCtrl, "iconManager");
+    bool legacy = [[NSProcessInfo processInfo] operatingSystemVersion].majorVersion < 18;
+    bool hookOK = false;
+    bool configOK = false;
+
+    if (hidden) {
+        if (legacy) {
+            hookOK = ch_sbcustomizer_swizzle_home_labels_hidden() > 0;
+        } else {
+            uint64_t provider = try_msg0(mgr, "listLayoutProvider");
+            if (provider) {
+                bool rootOK = set_shows_labels_for_location(provider, "SBIconLocationRoot", false);
+                bool folderOK = set_shows_labels_for_location(provider, "SBIconLocationFolder", false);
+                configOK = rootOK || folderOK;
+            }
+        }
+    } else {
+        if (ch_sbcustomizer_home_labels_hook_active() != 0) {
+            hookOK = ch_sbcustomizer_restore_home_labels() > 0;
+        } else {
+            hookOK = true;
+        }
+        if (!legacy) {
+            uint64_t provider = try_msg0(mgr, "listLayoutProvider");
+            if (provider) {
+                bool rootOK = set_shows_labels_for_location(provider, "SBIconLocationRoot", true);
+                bool folderOK = set_shows_labels_for_location(provider, "SBIconLocationFolder", true);
+                configOK = rootOK || folderOK;
+            }
+        }
+    }
+
+    uint64_t rootFolder = try_msg0(mgr, "rootFolderController");
+    bool viewsOK = false;
+    if (r_is_objc_ptr(rootFolder) &&
+        r_responds(rootFolder, "iconListViewCount") &&
+        r_responds(rootFolder, "iconListViewAtIndex:") &&
+        r_class("SBIconView") && r_sel("setLabelHidden:")) {
+        uint64_t pages = r_msg2_main(rootFolder, "iconListViewCount", 0, 0, 0, 0);
+        if (pages > 64) pages = 64;
+        int changed = 0;
+        int inspected = 0;
+        uint64_t inv = 0;
+        for (uint64_t p = 0; p < pages; p++) {
+            uint64_t lv = r_msg2_main(rootFolder, "iconListViewAtIndex:", p, 0, 0, 0);
+            inspected += set_icon_views_label_hidden(lv, hidden ? 1 : 0, &inv, &changed);
+        }
+        r_release(inv);
+        viewsOK = (pages > 0 && inspected > 0);
+        if (changed) ch_logf("[SBC] labels: %s %d icon view(s)\n", hidden ? "hid" : "showed", changed);
+    }
+
+    if (hidden) return legacy ? (hookOK && viewsOK) : (configOK || viewsOK);
+    return hookOK && (configOK || viewsOK);
 }
 
 // Durable iOS 17 Hide Labels: instead of chasing per-view setLabelHidden: with a
@@ -2015,6 +2082,74 @@ static int rebalance_page_models(uint64_t rootFolder, uint64_t count,
     return moved + returned;
 }
 
+// A bigger grid needs fewer pages. Arrange moves icons forward, which can
+// leave empty pages at the end. -[SBFolder removeList:] is SpringBoard's own
+// way to drop one. Only trailing pages that are read as empty are removed;
+// the first page always stays.
+static uint64_t remove_trailing_empty_pages(uint64_t mgr, uint64_t rootFC, uint64_t count)
+{
+    if (!r_is_objc_ptr(mgr) || !r_is_objc_ptr(rootFC) ||
+        count < 2 || count > SBC_PAGE_VIEW_CACHE_MAX) return count;
+    reset_page_view_cache(rootFC);
+    uint64_t keep = count;
+    while (keep > 1 && icon_array_count_transient(page_model_at(rootFC, keep - 1)) == 0) keep--;
+    if (keep == count) return count;
+
+    // An empty page belongs there while the user is editing.
+    if (!r_responds(mgr, "rootFolder") || !r_responds(mgr, "isEditing") ||
+        (r_msg2_main(mgr, "isEditing", 0, 0, 0, 0) & 0xff) != 0 || !r_last_main_ok()) {
+        ch_logf("[SBC:ARRANGE] %llu empty page(s) at the end left alone: editing or unknown\n", count - keep);
+        return count;
+    }
+    uint64_t folder = r_msg2_main(mgr, "rootFolder", 0, 0, 0, 0);
+    if (!r_last_main_ok() || !r_is_objc_ptr(folder) ||
+        !r_responds(folder, "removeList:") || !r_responds(folder, "indexOfList:") ||
+        !r_responds(rootFC, "currentPageIndex") || !r_responds(rootFC, "defaultPageIndex") ||
+        !r_responds(rootFC, "setCurrentPageIndex:animated:")) {
+        ch_logf("[SBC:ARRANGE] page removal unavailable; %llu empty page(s) stay at the end\n", count - keep);
+        return count;
+    }
+
+    int64_t current = (int64_t)r_msg2_main(rootFC, "currentPageIndex", 0, 0, 0, 0);
+    bool pageOK = r_last_main_ok();
+    int64_t firstPage = (int64_t)r_msg2_main(rootFC, "defaultPageIndex", 0, 0, 0, 0);
+    if (!pageOK || !r_last_main_ok()) return count;
+    if (current >= firstPage + (int64_t)keep) {
+        r_msg2_main(rootFC, "setCurrentPageIndex:animated:", (uint64_t)firstPage, 0, 0, 0);
+        current = (int64_t)r_msg2_main(rootFC, "currentPageIndex", 0, 0, 0, 0);
+        if (!r_last_main_ok() || current >= firstPage + (int64_t)keep) {
+            ch_logf("[SBC:ARRANGE] could not leave the empty page on screen; empty pages stay\n");
+            return count;
+        }
+    }
+
+    uint64_t left = count;
+    while (left > keep) {
+        uint64_t model = page_model_at(rootFC, left - 1);
+        if (icon_array_count_transient(model) != 0) break;
+        if (r_responds(model, "isHidden") &&
+            ((r_msg2_main(model, "isHidden", 0, 0, 0, 0) & 0xff) != 0 || !r_last_main_ok())) break;
+        uint64_t index = r_msg2_main(folder, "indexOfList:", model, 0, 0, 0);
+        if (!r_last_main_ok() || index == (uint64_t)NSNotFound) break;
+        r_msg2_main(folder, "removeList:", model, 0, 0, 0);
+        uint64_t now = UINT64_MAX;
+        for (int attempt = 0; attempt < 5; attempt++) {
+            now = r_msg2_main(rootFC, "iconListViewCount", 0, 0, 0, 0);
+            if (r_last_main_ok() && now == left - 1) break;
+            usleep(20000);
+        }
+        reset_page_view_cache(rootFC);
+        if (now != left - 1) {
+            ch_logf("[SBC:ARRANGE] removing empty page[%llu] unconfirmed (pages=%llu); stopping\n",
+                    left - 1, now);
+            break;
+        }
+        left = now;
+    }
+    ch_logf("[SBC:ARRANGE] removed %llu empty page(s) at the end; %llu left\n", count - left, left);
+    return left;
+}
+
 static bool arrange_homescreen_pages(uint64_t iconCtrl, int preferredCols,
                                      int firstPageIcons, int otherPageIcons)
 {
@@ -2100,6 +2235,8 @@ static bool arrange_homescreen_pages(uint64_t iconCtrl, int preferredCols,
     mgr = try_msg0(iconCtrl, "iconManager");
     rootFolder = try_msg0(mgr, "rootFolderController");
     if (r_is_objc_ptr(rootFolder)) {
+        if (moved >= 0 && count == limit)
+            count = remove_trailing_empty_pages(mgr, rootFolder, count);
         uint64_t refreshedCount = r_msg2_main(
             rootFolder, "iconListViewCount", 0, 0, 0, 0);
         uint64_t refreshedLimit = refreshedCount < 64 ? refreshedCount : 64;
@@ -2158,9 +2295,15 @@ bool ch_sbcustomizer_apply(int dockIcons, int hsCols, int hsRows, bool hideLabel
         if (!iconCtrl) { ch_logf("[SBC] +sharedInstance nil\n"); break; }
         ch_logf("[SBC] iconCtrl=0x%llx\n", iconCtrl);
 
-        bool dockOK = patch_dock(iconCtrl, dockIcons);
+        bool isPad = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad;
+        if (isPad) {
+            ch_logf("[SBC] iPad Dock sizes itself: Dock icon count and Dock app are skipped\n");
+        }
+        bool dockOK = isPad || patch_dock(iconCtrl, dockIcons);
         bool dockAppOK = true;
-        if (autoDockApp && dockIcons > 4) {
+        if (isPad) {
+            // The iPad uses its own floating Dock; do not resize it.
+        } else if (autoDockApp && dockIcons > 4) {
             dockAppOK = auto_add_app_to_dock(iconCtrl, dockIcons, dockAppBundleID);
         } else if (autoDockApp) {
             ch_logf("[SBC:DOCKAPP] deferred until Dock capacity is above four\n");

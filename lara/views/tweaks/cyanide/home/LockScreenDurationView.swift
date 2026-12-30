@@ -18,7 +18,7 @@ struct LockScreenDurationView: View {
     var body: some View {
         List {
             Section(header: HeaderLabel(text: "Lock Screen Duration", icon: "timer"),
-                    footer: Text("Extends the Lock Screen's own dim-then-sleep floor (separate from Settings > Auto-Lock). Writes SBMinimumLockscreenIdleTime into com.apple.springboard. Takes effect after a respring and persists across reboots. 0 or Remove restores stock.")) {
+                    footer: Text("Extends the Lock Screen's own dim-then-sleep floor (separate from Settings > Auto-Lock). Writes SBMinimumLockscreenIdleTime into com.apple.springboard. Persists across reboots and applies without a respring. 0 or Remove restores stock.")) {
                 HStack {
                     Text(L("Current value"))
                     Spacer()
@@ -40,7 +40,7 @@ struct LockScreenDurationView: View {
                                      disabled: !(mgr.rcready || mgr.vfsready || mgr.sbxready), running: running) {
                     readCurrent()
                 }
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("Lock Screen Duration")
@@ -95,7 +95,8 @@ struct LockScreenDurationView: View {
                     mgr.logmsg("(ch) Lock Screen Duration \(remove ? "remove" : "set \(value)s") -> \(ok ? "ok" : "failed")")
                     if ok {
                         current = remove ? 0 : value
-                        status = L("Preference written. Respring to apply.")
+                        status = L("Preference written.")
+                        TweakProfileStore.shared.update { $0.lockScreenDurationEnabled = !remove }
                     } else {
                         status = L("Failed to write the preference. Check the log.")
                     }
@@ -115,7 +116,8 @@ struct LockScreenDurationView: View {
                     mgr.logmsg("(ch) Lock Screen Duration plist \(result.ok ? "ok" : "failed"): \(result.message)")
                     if result.ok {
                         current = remove ? 0 : value
-                        status = L("Preference written. Respring to apply.")
+                        status = L("Preference written.")
+                        TweakProfileStore.shared.update { $0.lockScreenDurationEnabled = !remove }
                     } else {
                         status = result.message
                     }

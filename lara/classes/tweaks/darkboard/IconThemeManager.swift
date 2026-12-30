@@ -238,17 +238,11 @@ final class IconThemeManager: ObservableObject {
     }
     
     func icon_logmsg(_ message: String) {
-        DispatchQueue.main.async {
-            self.mgr.log += "(icon) " + message + "\n"
-            globallogger.log("(icon) " + message)
-        }
+        mgr.logmsg("(icon) " + message)
     }
 
     func unzip_logmsg(_ message: String) {
-        DispatchQueue.main.async {
-            self.mgr.log += "(zip) " + message + "\n"
-            globallogger.log("(zip) " + message)
-        }
+        mgr.logmsg("(zip) " + message)
     }
 
     func theme(named name: String) -> LaraIconTheme? {

@@ -8,7 +8,7 @@
 
 import Foundation
 
-enum JSTweakParamType: String {
+nonisolated enum JSTweakParamType: String {
     case toggle = "switch"
     case text = "text"
     case color = "color"
@@ -16,7 +16,7 @@ enum JSTweakParamType: String {
     case number = "number"
 }
 
-struct JSTweakParam: Identifiable, Hashable {
+nonisolated struct JSTweakParam: Identifiable, Hashable {
     let id = UUID()
     let type: JSTweakParamType
     let name: String
@@ -47,7 +47,7 @@ struct JSTweakParam: Identifiable, Hashable {
     }
 }
 
-enum JSTweakParams {
+nonisolated enum JSTweakParams {
     static func validIdentifier(_ name: String) -> Bool {
         guard let first = name.unicodeScalars.first else { return false }
         let letters = CharacterSet.letters

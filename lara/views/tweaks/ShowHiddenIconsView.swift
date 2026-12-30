@@ -35,7 +35,7 @@ struct ShowHiddenIconsView: View {
                         .foregroundColor(isEnabled ? .green : .secondary)
                         .monospaced()
                 }
-            }
+            }.laraCardRow()
 
             Section(
                 header: HeaderLabel(text: "Actions", icon: "wrench.and.screwdriver"),
@@ -99,7 +99,7 @@ struct ShowHiddenIconsView: View {
                     }
                     .buttonStyle(.plain)
                 }
-            }
+            }.laraCardRow()
         }
         .navigationTitle("Show Hidden Icons")
         .onAppear {
@@ -158,6 +158,7 @@ struct ShowHiddenIconsView: View {
 
         if result.ok {
             isEnabled = enabled
+            TweakProfileStore.shared.update { $0.showHiddenIconsEnabled = enabled }
             status = enabled
                 ? "SBIconVisibility enabled. If there is no visible effect, you may need to rebuild SpringBoard's Application State DB, then reboot the device."
                 : "SBIconVisibility preference removed. If there is no visible effect, rebuild SpringBoard's Application State DB, then reboot the device."

@@ -59,13 +59,13 @@ struct InstallerView: View {
                 } else {
                     Text("Queue packages and confirm to apply. Direct tools open their screen without changing state.")
                 }
-            }
+            }.laraCardRow()
 
             if packages.isEmpty {
                 Section {
                     Text("No packages match.")
                         .foregroundColor(.secondary)
-                }
+                }.laraCardRow()
             } else {
                 ForEach(InstallerCatalog.packagesByCategory(packages), id: \.0) { category, list in
                     Section(header: HeaderLabel(text: category, icon: InstallerCategory.icon(for: category))) {
@@ -74,7 +74,7 @@ struct InstallerView: View {
                                 InstallerPackageRow(package: pkg)
                             }
                         }
-                    }
+                    }.laraCardRow()
                 }
             }
         }

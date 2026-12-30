@@ -51,13 +51,13 @@ struct VarCleanView: View {
                         .foregroundColor(.secondary)
                         .font(.footnote)
                 }
-            }
+            }.laraCardRow()
 
             if groups.isEmpty && !isrefreshing {
                 Section("Matches") {
                     Text("No blacklisted residue from VarCleanRules.json was found.")
                         .foregroundColor(.secondary)
-                }
+                }.laraCardRow()
             } else {
                 ForEach(groups.indices, id: \.self) { groupidx in
                     Section(groups[groupidx].path) {
@@ -87,7 +87,7 @@ struct VarCleanView: View {
                             .buttonStyle(.plain)
                             .disabled(!cleanupok)
                         }
-                    }
+                    }.laraCardRow()
                 }
             }
         }
@@ -101,18 +101,22 @@ struct VarCleanView: View {
                         ProgressView()
                     } else {
                         Image(systemName: "arrow.clockwise")
+                            .foregroundStyle(.primary)
                     }
                 }
+                .tint(.primary)
                 .disabled(isrefreshing || isdeleting)
 
                 Button(L(selectedcount == 0 ? "Select All" : "Clear")) {
                     toggleselection()
                 }
+                .tint(.primary)
                 .disabled(!cleanupok || groups.isEmpty || isdeleting)
 
                 Button("Clean") {
                     showdeleteconfirm = true
                 }
+                .tint(.primary)
                 .disabled(!cleanupok || selectedcount == 0 || isdeleting)
             }
         }

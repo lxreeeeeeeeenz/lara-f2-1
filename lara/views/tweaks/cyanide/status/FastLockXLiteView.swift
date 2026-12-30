@@ -35,7 +35,7 @@ struct FastLockXLiteView: View {
                     }
                     Slider(value: $interval, in: 0.2...5.0, step: 0.1)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
@@ -51,25 +51,25 @@ struct FastLockXLiteView: View {
                 }
                 .disabled(working || !mgr.rcready)
                 Button {
-                    run { cy_fastlockx_always_on($0, true, pulse, attemptUnlock, blockMusic, blockFlash, blockLPM, diag, interval) }
+                    run(savedActive: true) { cy_fastlockx_always_on($0, true, pulse, attemptUnlock, blockMusic, blockFlash, blockLPM, diag, interval) }
                 } label: {
                     Label(L("Enable Always-On Retry"), systemImage: "clock.arrow.circlepath")
                 }
                 .disabled(working || !mgr.rcready)
                 Button(role: .destructive) {
-                    run { cy_fastlockx_always_on($0, false, pulse, attemptUnlock, blockMusic, blockFlash, blockLPM, diag, interval) }
+                    run(savedActive: false) { cy_fastlockx_always_on($0, false, pulse, attemptUnlock, blockMusic, blockFlash, blockLPM, diag, interval) }
                 } label: {
                     Label(L("Disable Always-On Retry"), systemImage: "stop.fill")
                 }
                 .disabled(working || !mgr.rcready)
                 Button {
-                    run { cy_fastlockx_set_active($0, true) }
+                    run(savedActive: true) { cy_fastlockx_set_active($0, true) }
                 } label: {
                     Label(L("Mark Always-On Active"), systemImage: "checkmark.circle")
                 }
                 .disabled(working || !mgr.rcready)
                 Button {
-                    run { cy_fastlockx_set_active($0, false) }
+                    run(savedActive: false) { cy_fastlockx_set_active($0, false) }
                 } label: {
                     Label(L("Mark Always-On Inactive"), systemImage: "pause.circle")
                 }
@@ -83,11 +83,11 @@ struct FastLockXLiteView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(footer: Text(L("Manual/test helper. It does not inject hooks; it asks SpringBoard to pulse Face ID retry and optionally unlock. Always-On schedules timers in SpringBoard until disabled or respring."))) {
                 EmptyView()
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }
@@ -95,7 +95,7 @@ struct FastLockXLiteView: View {
         .onAppear { cySyncVarRW(mgr) }
     }
 
-    private func run(_ work: @escaping (UnsafeMutableRawPointer) -> Bool) {
+    private func run(savedActive: Bool? = nil, _ work: @escaping (UnsafeMutableRawPointer) -> Bool) {
         guard let proc = cyProcPtr(mgr) else { status = L("RemoteCall on SpringBoard is not ready."); return }
         working = true
         status = L("Working…")
@@ -104,6 +104,9 @@ struct FastLockXLiteView: View {
             DispatchQueue.main.async {
                 working = false
                 status = ok ? L("Done.") : L("Action failed. Check the log.")
+                if let savedActive {
+                    TweakProfileStore.shared.update { $0.fastLockXAlwaysOn = ok && savedActive }
+                }
                 mgr.logmsg("[FastLockX Lite] action ok=\(ok)")
             }
         }

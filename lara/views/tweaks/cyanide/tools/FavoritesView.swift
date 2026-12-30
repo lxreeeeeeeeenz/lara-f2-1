@@ -37,7 +37,7 @@ struct FavoritesView: View {
                 HeaderLabel(text: "Add Bookmark", icon: "star")
             } footer: {
                 Text("Favorites open in lara's File Manager. Paths are stored locally in UserDefaults.")
-            }
+            }.laraCardRow()
 
             Section {
                 if favorites.isEmpty {
@@ -77,7 +77,7 @@ struct FavoritesView: View {
                 }
             } header: {
                 HeaderLabel(text: "Favorites", icon: "star.fill")
-            }
+            }.laraCardRow()
         }
         .navigationTitle("Favorites")
         .onAppear {

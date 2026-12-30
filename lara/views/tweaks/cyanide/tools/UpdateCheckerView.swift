@@ -34,7 +34,7 @@ struct UpdateCheckerView: View {
                 HeaderLabel(text: "Status", icon: "arrow.triangle.2.circlepath")
             } footer: {
                 Text("Queries the lara-f2 GitHub releases feed. Network access is only used when you check or enable auto-check.")
-            }
+            }.laraCardRow()
 
             Section {
                 Button {
@@ -66,7 +66,7 @@ struct UpdateCheckerView: View {
                 }
             } header: {
                 HeaderLabel(text: "Actions", icon: "wrench.and.screwdriver")
-            }
+            }.laraCardRow()
 
             if let notes = checker.releaseNotes, !notes.isEmpty, checker.updateAvailable {
                 Section {
@@ -76,7 +76,7 @@ struct UpdateCheckerView: View {
                         .textSelection(.enabled)
                 } header: {
                     HeaderLabel(text: "Release Notes", icon: "doc.text")
-                }
+                }.laraCardRow()
             }
 
             Section {
@@ -85,7 +85,7 @@ struct UpdateCheckerView: View {
                 HeaderLabel(text: "Options", icon: "gearshape")
             } footer: {
                 Text("Auto-check is throttled to once per process and at most once every 24 hours. To check automatically on app launch, call UpdateCheckerLogic.shared.checkIfNeeded() from lara.swift (see PORT_NOTES.md).")
-            }
+            }.laraCardRow()
         }
         .navigationTitle("Update Checker")
         .onAppear {

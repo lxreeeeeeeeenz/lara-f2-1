@@ -40,7 +40,7 @@ struct InstallerSourcesView: View {
                 } else {
                     Text("Add HTTPS JSON feeds. Sources can be refreshed individually or all at once.")
                 }
-            }
+            }.laraCardRow()
 
             ForEach(store.sources) { source in
                 Section {
@@ -78,7 +78,7 @@ struct InstallerSourcesView: View {
                     Text(source.url)
                         .font(.caption2)
                         .textSelection(.enabled)
-                }
+                }.laraCardRow()
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button(role: .destructive) {
                         store.removeSource(url: source.url)
@@ -100,7 +100,7 @@ struct InstallerSourcesView: View {
                 }
             } header: {
                 HeaderLabel(text: "Developer", icon: "hammer")
-            }
+            }.laraCardRow()
         }
         .navigationTitle("Sources")
         .onAppear {
@@ -146,7 +146,7 @@ struct InstallerSourceDetailView: View {
                     }
                 } header: {
                     HeaderLabel(text: "Source", icon: "arrow.clockwise")
-                }
+                }.laraCardRow()
 
                 Section {
                     if source.tweaks.isEmpty {
@@ -161,7 +161,7 @@ struct InstallerSourceDetailView: View {
                     }
                 } header: {
                     HeaderLabel(text: "Packages", icon: "shippingbox")
-                }
+                }.laraCardRow()
 
                 Section {
                     Button(role: .destructive) {
@@ -170,12 +170,12 @@ struct InstallerSourceDetailView: View {
                     } label: {
                         Label("Delete Source", systemImage: "trash")
                     }
-                }
+                }.laraCardRow()
             } else {
                 Section {
                     Text("Source was removed.")
                         .foregroundColor(.secondary)
-                }
+                }.laraCardRow()
             }
         }
         .navigationTitle(store.source(for: url)?.repoName ?? "Source")

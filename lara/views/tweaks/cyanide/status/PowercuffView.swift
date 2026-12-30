@@ -36,7 +36,7 @@ struct PowercuffView: View {
                         }
                     }
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
@@ -56,7 +56,7 @@ struct PowercuffView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }
@@ -72,6 +72,10 @@ struct PowercuffView: View {
             DispatchQueue.main.async {
                 working = false
                 status = ok ? LF("Applied thermal level: %@.", lvl) : L("Powercuff failed. Check the log.")
+                if ok {
+                    UserDefaults.standard.set(lvl, forKey: "cy.powercuff.level")
+                    TweakProfileStore.shared.notifyExternalDefaultsChanged()
+                }
                 mgr.logmsg("[Powercuff] \(lvl) ok=\(ok)")
             }
         }

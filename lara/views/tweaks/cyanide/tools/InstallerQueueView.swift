@@ -18,21 +18,21 @@ struct InstallerQueueView: View {
                 Section {
                     Text("No pending changes. Queue packages from the Installer tab.")
                         .foregroundColor(.secondary)
-                }
+                }.laraCardRow()
             }
             if !queue.queuedInstalls.isEmpty {
                 Section(header: HeaderLabel(text: "Install", icon: "arrow.down.circle")) {
                     ForEach(queue.queuedInstalls) { pkg in
                         queueRow(pkg, label: "Install")
                     }
-                }
+                }.laraCardRow()
             }
             if !queue.queuedUninstalls.isEmpty {
                 Section(header: HeaderLabel(text: "Uninstall", icon: "trash")) {
                     ForEach(queue.queuedUninstalls) { pkg in
                         queueRow(pkg, label: "Remove")
                     }
-                }
+                }.laraCardRow()
             }
             if queue.pendingCount > 0 {
                 Section {
@@ -54,7 +54,7 @@ struct InstallerQueueView: View {
                     .disabled(queue.isCommitting)
                 } footer: {
                     Text("Confirm writes the queued state and starts/stops the affected tools. Progress is shown in the Activity sheet.")
-                }
+                }.laraCardRow()
             }
         }
         .navigationTitle("Queue")

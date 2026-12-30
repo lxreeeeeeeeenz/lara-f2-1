@@ -54,7 +54,7 @@ struct CylinderEffectsView: View {
                     Text(L("Clear"))
                 }
                 .disabled(prefs.selected.isEmpty)
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Scripts", icon: "wrench.and.screwdriver"),
                     footer: Text("Bundled scripts are extracted to Application Support/Cylinder/bundled. User scripts can be imported from /Library/Cylinder with the VFS reader.")) {
@@ -87,13 +87,13 @@ struct CylinderEffectsView: View {
                         .font(.footnote)
                         .foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             if catalog.effects.isEmpty {
                 Section {
                     Text(catalog.loading ? L("Loading effects…") : L("No effects found. Reload from the Cylinder hub."))
                         .foregroundColor(.secondary)
-                }
+                }.laraCardRow()
             }
 
             ForEach(folders, id: \.folder) { group in
@@ -101,7 +101,7 @@ struct CylinderEffectsView: View {
                     ForEach(group.effects) { effect in
                         effectRow(effect)
                     }
-                }
+                }.laraCardRow()
             }
         }
         .searchable(text: $searchText, prompt: Text("Search effects"))

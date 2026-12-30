@@ -6,15 +6,87 @@
 //
 
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 import Darwin
 
 enum taboptions {
-    case applying, tweaks, files, logs
+    case applying, tweaks, files, logs, settings
 }
 
 var weonadebugbuild_pjbweouttahereexclamationmark: Bool = false
 var gAutorunMode: Bool = false
+
+// MARK: - App lifecycle coordination
+//
+// iPadOS 27 (24A446) finding: SwiftUI's `@Environment(\.scenePhase)` can stop
+// delivering `.active` after lock/multitasking cycles, so stdout capture and
+// RemoteCall recovery never ran. Drive the same handlers from UIApplication
+// notifications as well and dedupe both sources.
+enum LaraLifecycleEvent: Int { case inactive = 0, background = 1, active = 2 }
+
+private var gLaraLastLifecycleRaw: Int = -1
+private let gLaraLifecycleLock = NSLock()
+
+private func laraLifecycleDedupe(_ e: LaraLifecycleEvent, force: Bool) -> Bool {
+    gLaraLifecycleLock.lock(); defer { gLaraLifecycleLock.unlock() }
+    if !force, gLaraLastLifecycleRaw == e.rawValue { return false }
+    gLaraLastLifecycleRaw = e.rawValue
+    return true
+}
+
+private func laraLifecycleSkipCapture() -> Bool {
+    CommandLine.arguments.contains("-lifetest")
+        || CommandLine.arguments.contains("-sysinit")
+        || CommandLine.arguments.contains("-sigtermtest")
+}
+
+func laraHandleLifecycle(_ e: LaraLifecycleEvent, force: Bool = false) {
+    guard laraLifecycleDedupe(e, force: force) else { return }
+    let mgr = laramgr.shared
+    switch e {
+    case .inactive:
+        print("[lifecycle] scene inactive: suspending RemoteCall/carrier")
+        fflush(stdout)
+        laraHandleBackgroundSuspend("inactive")
+
+    case .background:
+        print("[lifecycle] scene background")
+        fflush(stdout)
+        laraHandleBackgroundSuspend("background")
+        if !laraLifecycleSkipCapture() { globallogger.stopcapture() }
+
+    case .active:
+        // Restore capture FIRST so nothing logged below is lost.
+        if !laraLifecycleSkipCapture() { globallogger.capture() }
+        print("[lifecycle] scene active")
+        fflush(stdout)
+        IconThemeManager.shared.startPendingFixupIfPossible()
+        mgr.handleSceneBecameActive()
+    }
+}
+
+func laraHandleBackgroundSuspend(_ reason: String) {
+    let mgr = laramgr.shared
+    print("[lifecycle] handlebg start reason=\(reason) dsrunning=\(mgr.dsrunning) dsready=\(mgr.dsready) rcready=\(mgr.rcready) inFlight=\(mgr.lifecycleTeardownInFlight)")
+    fflush(stdout)
+    var bgTask = UIBackgroundTaskIdentifier.invalid
+    bgTask = UIApplication.shared.beginBackgroundTask(
+        withName: "lara-lifecycle-suspend", expirationHandler: {
+            if bgTask != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTask)
+                bgTask = .invalid
+            }
+        })
+    mgr.suspendForBackground {
+        if bgTask != .invalid {
+            UIApplication.shared.endBackgroundTask(bgTask)
+            bgTask = .invalid
+        }
+    }
+    print("[lifecycle] handlebg returned")
+    fflush(stdout)
+}
 
 @main
 struct lara: App {
@@ -44,44 +116,83 @@ struct lara: App {
         if !CommandLine.arguments.contains("-lifetest") && !CommandLine.arguments.contains("-sysinit") && !CommandLine.arguments.contains("-sigtermtest") {
             globallogger.capture()
         }
+
+        // Reliable lifecycle source, registered once in App.init so it
+        // survives SwiftUI view-tree churn. Deduped against scenePhase.
+        let nc = NotificationCenter.default
+        _ = nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            DispatchQueue.main.async { laraHandleLifecycle(.active) }
+        }
+        _ = nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in
+            DispatchQueue.main.async { laraHandleLifecycle(.inactive) }
+        }
+        _ = nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            DispatchQueue.main.async { laraHandleLifecycle(.background) }
+        }
+
+        // Make SwiftUI's navigation/tab/hosting controllers transparent so the
+        // shared animated background shows through every screen and push.
+        LaraChrome.install()
+
+        // Redesigned UI: transparent navigation bars and clear List/Collection
+        // backgrounds so the shared animated aurora background shows through
+        // every pushed screen, not only the main tabs.
+        let navAppearance = UINavigationBarAppearance()
+        navAppearance.configureWithTransparentBackground()
+        navAppearance.backgroundColor = .clear
+        navAppearance.shadowColor = .clear
+        navAppearance.titleTextAttributes = [.foregroundColor: UIColor.white]
+        navAppearance.largeTitleTextAttributes = [.foregroundColor: UIColor.white]
+        UINavigationBar.appearance().standardAppearance = navAppearance
+        UINavigationBar.appearance().scrollEdgeAppearance = navAppearance
+        UINavigationBar.appearance().compactAppearance = navAppearance
+        // Toolbar icons use the primary foreground colour for better contrast
+        // against the dark aurora background (matches Logs -> History).
+        UIBarButtonItem.appearance().tintColor = .label
+        UIBarButtonItem.appearance().setTitleTextAttributes([.foregroundColor: UIColor.label], for: .normal)
+        UITableView.appearance().backgroundColor = .clear
+        UICollectionView.appearance().backgroundColor = .clear
     }
     
     var body: some Scene {
         WindowGroup {
             TabView(selection: $selectedtab) {
-                ContentView()
-                    .tabItem {
-                        Image(systemName: "wrench.and.screwdriver.fill")
+                Tab(L("Main"), systemImage: "ant.fill", value: taboptions.applying) {
+                    LaraBackgroundScreen(isActive: selectedtab == .applying) {
+                        MainHomeView(mgr: mgr)
                     }
-                    .tag(taboptions.applying)
-                
-                // this has gotta fucking go
-                TweaksView(mgr: mgr)
-                    .tabItem {
-                        Image(systemName: "ant.fill")
-                    }
-                    .tag(taboptions.tweaks)
-                
-                
-                // i'm gonna strangle you root (the weight of your actions will crush you)
-                if showfmintabs {
-                    SantanderView(startPath: "/")
-                        .tabItem {
-                            Image(systemName: "folder.fill")
-                        }
-                        .tag(taboptions.files)
                 }
-                
-                // this too
-                if logsdisplaymode == .tabs {
-                    LogsView(logger: globallogger)
-                        .tabItem {
-                            Image(systemName: "terminal")
+
+                Tab(L("Tweaks"), systemImage: "paintbrush.pointed.fill", value: taboptions.tweaks) {
+                    LaraBackgroundScreen(isActive: selectedtab == .tweaks) {
+                        NavigationStack {
+                            TweaksView(mgr: mgr)
                         }
-                        .tag(taboptions.logs)
+                        .laraScreen()
+                    }
+                }
+
+                if showfmintabs {
+                    Tab(L("Files"), systemImage: "folder.fill", value: taboptions.files) {
+                        SantanderView(startPath: "/")
+                    }
+                }
+
+                Tab(L("Logs"), systemImage: "terminal.fill", value: taboptions.logs) {
+                    LaraBackgroundScreen(isActive: selectedtab == .logs) {
+                        LogsView(logger: globallogger)
+                    }
+                }
+
+                Tab(L("Settings"), systemImage: "gearshape.fill", value: taboptions.settings) {
+                    LaraBackgroundScreen(isActive: selectedtab == .settings) {
+                        SettingsTabView()
+                    }
                 }
             }
             .environmentObject(mgr)
+            .preferredColorScheme(.dark)
+            .tint(LaraTheme.accent)
             .overlay {
                 if mgr.showrespring {
                     respringview()
@@ -93,7 +204,9 @@ struct lara: App {
                 get: { logsdisplaymode == .toolbar && mgr.showLogs },
                 set: { mgr.showLogs = $0 }
             )) {
-                LogsView(logger: globallogger)
+                LaraBackgroundScreen(isActive: true) {
+                    LogsView(logger: globallogger)
+                }
             }
             .sheet(isPresented: $iconthememgr.showFixupSheet) {
                 IconThemeFixupView()
@@ -102,7 +215,7 @@ struct lara: App {
                 _ = CyanideHomeURLHandler.handle(url)
             }
             .onAppear {
-                let isAutorun = CommandLine.arguments.contains("-autorun") || CommandLine.arguments.contains("-primtest") || CommandLine.arguments.contains("-rcprobe") || CommandLine.arguments.contains("-rctest") || CommandLine.arguments.contains("-rcdump2") || CommandLine.arguments.contains("-rcdump3") || CommandLine.arguments.contains("-lifetest") || CommandLine.arguments.contains("-sysinit") || CommandLine.arguments.contains("-sigtermtest") || CommandLine.arguments.contains("-doubleinit")
+                let isAutorun = CommandLine.arguments.contains("-autorun") || CommandLine.arguments.contains("-primtest") || CommandLine.arguments.contains("-rcprobe") || CommandLine.arguments.contains("-rctest") || CommandLine.arguments.contains("-rcdump2") || CommandLine.arguments.contains("-rcdump3") || CommandLine.arguments.contains("-lifetest") || CommandLine.arguments.contains("-sysinit") || CommandLine.arguments.contains("-sigtermtest") || CommandLine.arguments.contains("-doubleinit") || CommandLine.arguments.contains("-clear-diagreports") || CommandLine.arguments.contains("-anecacheprobe")
                 gAutorunMode = isAutorun
                 if isAutorun {
                     let docsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!.path
@@ -179,6 +292,47 @@ struct lara: App {
                                              success ? 1 : 0, ds_is_ready() ? 1 : 0,
                                              ds_get_kernel_base(), ds_get_kernel_slide(),
                                              ds_get_our_proc(), ds_get_our_task()))
+                                if CommandLine.arguments.contains("-clear-diagreports") {
+                                    if success {
+                                        let sx = sbx_escape(ds_get_our_proc())
+                                        print("[diag] sbx_escape=\(sx)")
+                                        var removed: UInt64 = 0
+                                        var failed: UInt64 = 0
+                                        let ok = diagnostic_reports_clear(&removed, &failed)
+                                        print("[diag] clear=\(ok ? 1 : 0) removed=\(removed) failed=\(failed)")
+                                    } else {
+                                        print("[diag] exploit failed")
+                                    }
+                                    fflush(stdout)
+                                    mgr.teardownForLifecycle(reason: "diagclean-done",
+                                                             completion: { exit(success ? 0 : 1) },
+                                                             reinitAfter: false, waitSeconds: 10)
+                                    return
+                                }
+                                if CommandLine.arguments.contains("-anecacheprobe") {
+                                    if success {
+                                        let sx = sbx_escape(ds_get_our_proc())
+                                        print("[anecacheprobe] sbx_escape=\(sx)")
+                                        var st = ane_cache_stats_t()
+                                        let rc = ane_cache_scan(&st)
+                                        print("[anecacheprobe] scan_rc=\(rc) vfs=\(st.ane_vfs_available) complete=\(st.ane_scan_complete) total=\(st.ane_total_bytes) files=\(st.ane_total_files) lara=\(st.lara_clone_bytes) entries=\(st.lara_clone_entries) other=\(st.other_clone_bytes) container=\(st.container_bytes) cfiles=\(st.container_files)")
+                                        if CommandLine.arguments.contains("-anecacheclean") {
+                                            var cs = ane_cache_stats_t()
+                                            let crc = ane_cache_clean(&cs)
+                                            print("[anecacheprobe] clean_rc=\(crc) cleaned=\(cs.cleaned_bytes) items=\(cs.cleaned_items) failed=\(cs.failed_items) vfs=\(cs.ane_vfs_available)")
+                                            var after = ane_cache_stats_t()
+                                            _ = ane_cache_scan(&after)
+                                            print("[anecacheprobe] after total=\(after.ane_total_bytes) lara=\(after.lara_clone_bytes) entries=\(after.lara_clone_entries) other=\(after.other_clone_bytes) container=\(after.container_bytes)")
+                                        }
+                                    } else {
+                                        print("[anecacheprobe] exploit failed")
+                                    }
+                                    fflush(stdout)
+                                    mgr.teardownForLifecycle(reason: "anecacheprobe-done",
+                                                             completion: { exit(success ? 0 : 1) },
+                                                             reinitAfter: false, waitSeconds: 10)
+                                    return
+                                }
                                 if CommandLine.arguments.contains("-holdrc") {
                                     if !success {
                                         print("[holdrc] exploit failed")
@@ -193,6 +347,12 @@ struct lara: App {
                                             let pid = mgr.rccall(name: "getpid")
                                             print("[holdrc] remote getpid=\(pid); holding for background/SIGKILL test")
                                             fflush(stdout)
+                                            if CommandLine.arguments.contains("-holdrcbg") {
+                                                mgr.suspendForBackground {
+                                                    print("[holdrcbg] suspended; carrier restored; ready for SIGKILL test")
+                                                    fflush(stdout)
+                                                }
+                                            }
                                         }
                                     }
                                     return
@@ -257,7 +417,7 @@ struct lara: App {
                                                             print("[lifetest] bg suspend done rcready=\(mgr.rcready) sbProc=\(mgr.sbProc != nil)")
                                                             fflush(stdout)
                                                             mgr.handleSceneBecameActive()
-                                                            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                                                            DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) {
                                                                 print("[lifetest] bg resume rcready=\(mgr.rcready) sbProc=\(mgr.sbProc != nil)")
                                                                 fflush(stdout)
                                                                 mgr.teardownForLifecycle(reason: "lifetest-bgstat-done", reinitAfter: false, waitSeconds: 10)
@@ -554,58 +714,11 @@ struct lara: App {
     
     private func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
-        case .inactive:
-            // App-switcher force-quit sends SIGKILL after .inactive without a
-            // .background or willTerminate callback.  Suspend RemoteCall and
-            // restore/close the kernel socket carrier here so process death
-            // cannot leave SpringBoard/kernel state wedged (#94).  The
-            // exploit context stays alive and foreground only resumes the
-            // carrier + RemoteCall (never a full ds_run re-init).
-            print("[lifecycle] scene inactive: suspending RemoteCall/carrier")
-            fflush(stdout)
-            handlebg("inactive")
-
-        case .background:
-            print("[lifecycle] scene background")
-            fflush(stdout)
-            handlebg("background")
-            if !CommandLine.arguments.contains("-lifetest") && !CommandLine.arguments.contains("-sysinit") && !CommandLine.arguments.contains("-sigtermtest") { globallogger.stopcapture() }
-
-        case .active:
-            print("[lifecycle] scene active")
-            fflush(stdout)
-            if !CommandLine.arguments.contains("-lifetest") && !CommandLine.arguments.contains("-sysinit") && !CommandLine.arguments.contains("-sigtermtest") { globallogger.capture() }
-            iconthememgr.startPendingFixupIfPossible()
-            mgr.handleSceneBecameActive()
-
-        @unknown default:
-            break
+        case .inactive:   laraHandleLifecycle(.inactive)
+        case .background: laraHandleLifecycle(.background)
+        case .active:     laraHandleLifecycle(.active)
+        @unknown default: break
         }
-    }
-    
-    private func handlebg(_ reason: String) {
-        print("[lifecycle] handlebg start reason=\(reason) dsrunning=\(mgr.dsrunning) dsready=\(mgr.dsready) rcready=\(mgr.rcready) inFlight=\(mgr.lifecycleTeardownInFlight)")
-        fflush(stdout)
-        // Keep the kernel exploit/KRW/socket carrier alive across background,
-        // but stop the SpringBoard RemoteCall session + status overlays before
-        // iOS suspends us.  This avoids a dead synthetic worker/exception port
-        // if the app is killed from the app switcher (#94).
-        var bgTask = UIBackgroundTaskIdentifier.invalid
-        bgTask = UIApplication.shared.beginBackgroundTask(
-            withName: "lara-lifecycle-suspend", expirationHandler: {
-                if bgTask != .invalid {
-                    UIApplication.shared.endBackgroundTask(bgTask)
-                    bgTask = .invalid
-                }
-            })
-        mgr.suspendForBackground {
-            if bgTask != .invalid {
-                UIApplication.shared.endBackgroundTask(bgTask)
-                bgTask = .invalid
-            }
-        }
-        print("[lifecycle] handlebg returned")
-        fflush(stdout)
     }
 
     private func endbgtask(_ task: inout UIBackgroundTaskIdentifier) {

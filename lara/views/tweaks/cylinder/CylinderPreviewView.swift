@@ -142,7 +142,7 @@ struct CylinderPreviewView: View {
                         Text("\(seed)").monospacedDigit().foregroundColor(.secondary)
                     }
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Status", icon: "info.circle")) {
                 HStack {
@@ -162,7 +162,7 @@ struct CylinderPreviewView: View {
                         Text(L("Clear Logs"))
                     }
                 }
-            }
+            }.laraCardRow()
 
             if !controller.errorLog.isEmpty {
                 Section(header: HeaderLabel(text: "Errors", icon: "exclamationmark.triangle")) {
@@ -170,7 +170,7 @@ struct CylinderPreviewView: View {
                         .font(.system(.caption2, design: .monospaced))
                         .foregroundColor(.red)
                         .textSelection(.enabled)
-                }
+                }.laraCardRow()
             }
 
             if !controller.printLog.isEmpty {
@@ -178,7 +178,7 @@ struct CylinderPreviewView: View {
                     Text(controller.printLog)
                         .font(.system(.caption2, design: .monospaced))
                         .textSelection(.enabled)
-                }
+                }.laraCardRow()
             }
         }
         .navigationTitle("Lua Preview")

@@ -10,6 +10,7 @@
 #import <stdio.h>
 
 #import "CYRemoteCompat.h"
+#import "CYRemoteCompatBridge.h"
 #import "statbar.h"
 #import "nsbar.h"
 #import "nicebarlite.h"
@@ -38,6 +39,7 @@ static RemoteCall *cy_proc(void *p)
 static bool cy_begin_sb(void *procPtr, bool *owned)
 {
     if (owned) *owned = false;
+    if (!ch_remote_begin_operation()) return false;
     if (procPtr) {
         cy_set_external_proc(cy_proc(procPtr));
         return true;
@@ -46,12 +48,14 @@ static bool cy_begin_sb(void *procPtr, bool *owned)
         if (owned) *owned = true;
         return true;
     }
+    ch_remote_end_operation();
     return false;
 }
 
 static void cy_end_sb(bool owned)
 {
     if (owned) destroy_remote_call();
+    ch_remote_end_operation();
 }
 
 static void cy_copy_string(char *out, size_t outLen, NSString *s)
@@ -112,7 +116,7 @@ CY_EXPORT void cy_nsbar_forget(void) { nsbar_forget_remote_state(); }
 // queue; no new RemoteCall is created here.
 CY_EXPORT void cy_stop_all_status_overlays(void)
 {
-    if (!remote_call_has_local_state()) return;
+    if (!remote_call_has_local_state() || ch_remote_session_is_broken()) return;
     (void)statbar_stop_in_session();
     (void)nsbar_stop_in_session();
     (void)nicebarlite_stop_in_session();
@@ -246,7 +250,9 @@ CY_EXPORT bool cy_sbl_stop(void *proc)
     bool owned = false;
     if (!cy_begin_sb(proc, &owned)) return false;
     bool ok = themer_stop_in_session();
-    themer_forget_remote_state();
+    // Retain cleanup state on failure so a subsequent retry can finish
+    // removing overlays and releasing cached remote images.
+    if (ok) themer_forget_remote_state();
     cy_end_sb(owned);
     return ok;
 }

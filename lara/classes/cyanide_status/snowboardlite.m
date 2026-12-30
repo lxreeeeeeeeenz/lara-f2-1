@@ -139,6 +139,9 @@ BOOL settings_sbl_selected_builtin_ios6(void)
 {
     NSString *selected = [NSUserDefaults.standardUserDefaults
         stringForKey:kSettingsSnowBoardLiteSelectedThemeID];
+    // Default selection is the bundled iOS 6 theme even before the user taps
+    // its row; otherwise the Apply button is silently disabled on first open.
+    if (selected.length == 0) return YES;
     return [selected isEqualToString:kSnowBoardLiteThemeBuiltinIOS6];
 }
 

@@ -110,20 +110,15 @@ class SpringboardColorManager {
     }
     
     static func revertFiles(forType: SpringboardType) throws {
-        if finalFiles[forType] != nil && fileFolders[forType] != nil && fileExt[forType] != nil {
-            for file in finalFiles[forType]! {
-                if let url: URL = Bundle.main.url(forResource: file, withExtension: fileExt[forType]!) {
-                    let replacementFile = try Data(contentsOf: url)
-                    
-                    let result = laramgr.shared.lara_overwritefile(target: "\(fileFolders[forType]!)\(file)\(fileExt[forType]!)", data: replacementFile)
-                    
-                    if result.ok {
-                        throw "successfully reverted files"
-                    } else {
-                        throw "failed to overwrite with replacement file!"
-                    }
-                } else {
-                    throw "No file resource was found!"
+        if let files = finalFiles[forType], let folder = fileFolders[forType], let ext = fileExt[forType] {
+            for file in files {
+                guard let url: URL = Bundle.main.url(forResource: file, withExtension: ext) else {
+                    throw "No file resource was found for \(file)\(ext)!"
+                }
+                let replacementFile = try Data(contentsOf: url)
+                let result = laramgr.shared.lara_overwritefile(target: "\(folder)\(file)\(ext)", data: replacementFile)
+                if !result.ok {
+                    throw "failed to overwrite \(file)\(ext) with replacement file: \(result.message)"
                 }
             }
         } else {
@@ -310,25 +305,22 @@ class SpringboardColorManager {
     static func applyColor(forType: SpringboardType, asTemp: Bool = false) {
         let bgDir = getBackgroundDirectory()
         
-        if bgDir != nil && finalFiles[forType] != nil && fileFolders[forType] != nil && fileExt[forType] != nil {
-            for (_, file) in finalFiles[forType]!.enumerated() {
+        if let files = finalFiles[forType], let folder = fileFolders[forType], let ext = fileExt[forType] {
+            for file in files {
                 do {
                     var newData: Data? = nil
                     if asTemp {
-                        newData = try Data(contentsOf: FileManager.default.temporaryDirectory.appendingPathComponent(file + fileExt[forType]!))
+                        newData = try Data(contentsOf: FileManager.default.temporaryDirectory.appendingPathComponent(file + ext))
                     } else {
-                        newData = try Data(contentsOf: bgDir!.appendingPathComponent(file + fileExt[forType]!))
+                        newData = try Data(contentsOf: bgDir!.appendingPathComponent(file + ext))
                     }
                     if newData == nil {
                         throw "No color files found!"
                     }
                     // overwrite file
-                    let result = laramgr.shared.lara_overwritefile(target: "\(fileFolders[forType]!)\(file)\(fileExt[forType]!)", data: newData!)
-                    
-                    if result.ok {
-                        throw "successfully reverted files"
-                    } else {
-                        throw "failed to overwrite with replacement file!"
+                    let result = laramgr.shared.lara_overwritefile(target: "\(folder)\(file)\(ext)", data: newData!)
+                    if !result.ok {
+                        print("failed to overwrite \(file)\(ext): \(result.message)")
                     }
                 } catch {
                     print(error.localizedDescription)

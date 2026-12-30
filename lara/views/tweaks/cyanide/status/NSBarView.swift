@@ -33,7 +33,7 @@ struct NSBarView: View {
                 if !lastResult.isEmpty {
                     Text(lastResult).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Layout"), icon: "rectangle.3.group")) {
                 Picker(L("Position"), selection: $position) {
@@ -49,7 +49,7 @@ struct NSBarView: View {
                     }
                     Slider(value: $refresh, in: 0.5...5.0, step: 0.5)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
@@ -70,7 +70,7 @@ struct NSBarView: View {
                     Label(L("Stop Overlay"), systemImage: "stop.fill")
                 }
                 .disabled(!mgr.rcready)
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }
@@ -103,6 +103,7 @@ struct NSBarView: View {
         guard mgr.rcready else { return }
         timer?.invalidate()
         running = true
+        TweakProfileStore.shared.setExtraSavedActive("nsBar", active: true)
         applyOnce()
         timer = Timer.scheduledTimer(withTimeInterval: max(0.5, refresh), repeats: true) { _ in
             applyOnce()
@@ -113,6 +114,7 @@ struct NSBarView: View {
         timer?.invalidate()
         timer = nil
         running = false
+        TweakProfileStore.shared.setExtraSavedActive("nsBar", active: false)
         guard let proc = cyProcPtr(mgr) else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             let ok = cy_nsbar_stop(proc)

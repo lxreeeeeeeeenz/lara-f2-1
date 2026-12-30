@@ -445,6 +445,55 @@ int cl_engine_run_frame(CLCylinderEngine *engine,
     return e->_scriptCount > 0 ? 1 : 0;
 }
 
+int cl_engine_set_layout(CLCylinderEngine *engine,
+                         double pageWidth, double pageHeight,
+                         int cols, int rows, int iconCount,
+                         const double *geometry4, const int *grid2)
+{
+    CLLuaEngine *e = cl_engine_obj(engine);
+    if (!e || !e->L) return 0;
+    if (iconCount < 0 || (iconCount > 0 && !geometry4)) return 0;
+    // Invalidate the synthetic-grid cache so a later preview frame rebuilds it.
+    e->_geomW = -1; e->_geomH = -1;
+    e->_geomCols = -1; e->_geomRows = -1; e->_geomIcons = -1;
+    e->_context = [[CLPageContext alloc] initWithPageWidth:pageWidth
+                                                    height:pageHeight
+                                                   columns:(NSUInteger)MAX(cols, 1)
+                                                      rows:(NSUInteger)MAX(rows, 1)
+                                                 iconCount:(NSUInteger)iconCount
+                                                  geometry:geometry4
+                                                      grid:grid2];
+    return e->_context ? 1 : 0;
+}
+
+int cl_engine_run_layout_frame(CLCylinderEngine *engine, double offset,
+                               double screenW, double screenH, int scriptIndex)
+{
+    CLLuaEngine *e = cl_engine_obj(engine);
+    if (!e || !e->L || !e->_context) return 0;
+
+    e->_screenW = screenW > 1 ? screenW : 390.0;
+    e->_screenH = screenH > 1 ? screenH : 844.0;
+    CLUpdateScreenMetrics(CGSizeMake(e->_screenW, e->_screenH));
+    lua_pushnumber(e->L, CLPerspectiveDistance);
+    lua_setglobal(e->L, "PERSPECTIVE_DISTANCE");
+
+    CLPageContext *context = e->_context;
+    [context restoreLayout];
+    [context prepareForFrame];
+    if (scriptIndex >= 0) {
+        if ((NSUInteger)scriptIndex < e->_scriptCount) {
+            [e runStepWithContext:context offset:offset funcIndex:(NSUInteger)scriptIndex];
+        }
+    } else {
+        for (NSUInteger i = 0; i < e->_scriptCount;) {
+            if ([e runStepWithContext:context offset:offset funcIndex:i]) i++;
+        }
+    }
+    [context finishFrame];
+    return e->_scriptCount > 0 ? 1 : 0;
+}
+
 int cl_engine_entry_count(CLCylinderEngine *engine)
 {
     CLLuaEngine *e = cl_engine_obj(engine);

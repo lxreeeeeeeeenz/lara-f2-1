@@ -77,7 +77,9 @@ struct DarkBoardView: View {
                     applyThemes()
                 } label: {
                     Image(systemName: "arrow.counterclockwise")
+                        .foregroundStyle(.primary)
                 }
+                .tint(.primary)
                 .disabled(manager.isApplying)
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -85,7 +87,9 @@ struct DarkBoardView: View {
                     showImporter = true
                 } label: {
                     Image(systemName: "square.and.arrow.down")
+                        .foregroundStyle(.primary)
                 }
+                .tint(.primary)
                 .disabled(manager.isApplying)
             }
         }

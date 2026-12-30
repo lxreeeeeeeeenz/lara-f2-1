@@ -21,6 +21,9 @@ struct HideHomeBarView: View {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("CH_MaterialKit_Assets.car.backup")
     }
+    private var bundledBackupURL: URL? {
+        Bundle.main.url(forResource: "HomeBarAssets", withExtension: "car")
+    }
 
     var body: some View {
         List {
@@ -31,7 +34,7 @@ struct HideHomeBarView: View {
                     apply()
                 }
                 CyanideHomeRunButton(title: "Restore Assets.car", systemImage: "arrow.uturn.backward",
-                                     disabled: !(mgr.vfsready || mgr.sbxready) || !hasBackup, running: running) {
+                                     disabled: !(mgr.vfsready || mgr.sbxready) || !(hasBackup || bundledBackupURL != nil), running: running) {
                     restore()
                 }
                 HStack {
@@ -46,13 +49,13 @@ struct HideHomeBarView: View {
                         .font(.footnote)
                         .foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("Hide Home Bar")
         .onAppear {
-            hasBackup = FileManager.default.fileExists(atPath: backupURL.path)
+            hasBackup = FileManager.default.fileExists(atPath: backupURL.path) || bundledBackupURL != nil
         }
     }
 
@@ -68,22 +71,44 @@ struct HideHomeBarView: View {
             var backupOK = fm.fileExists(atPath: backupURL.path)
             if !backupOK {
                 if let data = mgr.vfsread(path: assetsPath, maxSize: 32 * 1024 * 1024), !data.isEmpty {
-                    backupOK = (try? data.write(to: backupURL)) != nil
+                    backupOK = (try? data.write(to: backupURL, options: .atomic)) != nil
                 }
+            }
+            if !backupOK, let bundled = bundledBackupURL,
+               let data = try? Data(contentsOf: bundled), !data.isEmpty {
+                backupOK = (try? data.write(to: backupURL, options: .atomic)) != nil
+                if backupOK {
+                    mgr.logmsg("(ch) Hide Home Bar backup: bundled stock Assets.car fallback")
+                }
+            }
+            guard backupOK else {
+                DispatchQueue.main.async {
+                    running = false
+                    hasBackup = false
+                    mgr.logmsg("(ch) Hide Home Bar aborted: backup could not be created")
+                    status = L("Backup failed. Assets.car was not modified.")
+                }
+                return
             }
             let ok = mgr.vfszeropage(at: assetsPath, dumb: true)
             DispatchQueue.main.async {
                 running = false
-                hasBackup = backupOK
-                mgr.logmsg("(ch) Hide Home Bar -> \(ok ? "zeroed" : "failed") backup=\(backupOK)")
+                hasBackup = true
+                mgr.logmsg("(ch) Hide Home Bar -> \(ok ? "zeroed" : "failed") backup=true")
                 status = ok ? L("Assets.car zeroed. Respring to see the hidden home bar.")
                             : L("Failed to zero MaterialKit Assets.car. Check the log.")
+                if ok {
+                    TweakProfileStore.shared.update { $0.hideHomeBarEnabled = true }
+                    TweakProfileStore.shared.noteHideHomeBarAppliedThisBoot()
+                }
             }
         }
     }
 
     private func restore() {
-        guard FileManager.default.fileExists(atPath: backupURL.path) else {
+        var backupSource: URL? = FileManager.default.fileExists(atPath: backupURL.path) ? backupURL : nil
+        if backupSource == nil { backupSource = bundledBackupURL }
+        guard let sourceURL = backupSource else {
             status = L("No backup found.")
             return
         }
@@ -92,7 +117,7 @@ struct HideHomeBarView: View {
         DispatchQueue.global(qos: .userInitiated).async {
             let ok: Bool
             do {
-                let data = try Data(contentsOf: backupURL)
+                let data = try Data(contentsOf: sourceURL)
                 let result = mgr.lara_overwritefile(target: assetsPath, data: data)
                 ok = result.ok
                 if !ok { mgr.logmsg("(ch) Hide Home Bar restore: \(result.message)") }
@@ -105,6 +130,10 @@ struct HideHomeBarView: View {
                 mgr.logmsg("(ch) Restore Home Bar Assets.car -> \(ok ? "ok" : "failed")")
                 status = ok ? L("Assets.car restored. Respring to reload the stock home bar.")
                             : L("Restore failed. Check the log.")
+                if ok {
+                    TweakProfileStore.shared.update { $0.hideHomeBarEnabled = false }
+                    TweakProfileStore.shared.noteHideHomeBarAppliedThisBoot()
+                }
             }
         }
     }

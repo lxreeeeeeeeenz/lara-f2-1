@@ -30,7 +30,7 @@ struct GravityLiteView: View {
                 slider("Friction", value: $friction, range: 0.0...1.0, step: 0.05)
                 slider("Resistance", value: $resistance, range: 0.0...1.0, step: 0.05)
                 slider("Angular Resistance", value: $angularResistance, range: 0.0...1.0, step: 0.05)
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Actions", icon: "wrench.and.screwdriver")) {
                 CyanideHomeRunButton(title: active ? "Stop Gravity" : "Apply Gravity",
@@ -44,7 +44,7 @@ struct GravityLiteView: View {
                         ch_gravity_explosion(explosionForce)
                     }
                 }
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("Gravity Lite")
@@ -78,6 +78,7 @@ struct GravityLiteView: View {
             active = ok
             status = ok ? L("Gravity applied. Tap Explosion or Stop.")
                         : L("Gravity could not be applied. Check the log.")
+            TweakProfileStore.shared.setExtraSavedActive("gravityLite", active: ok)
         }
     }
 
@@ -90,6 +91,7 @@ struct GravityLiteView: View {
             running = false
             active = !ok
             status = ok ? L("Gravity stopped; icon positions restored.") : L("Stop did not complete.")
+            if ok { TweakProfileStore.shared.setExtraSavedActive("gravityLite", active: false) }
         }
     }
 

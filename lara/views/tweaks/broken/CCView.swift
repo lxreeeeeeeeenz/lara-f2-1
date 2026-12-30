@@ -16,7 +16,7 @@ struct CCView: View {
                     Text("RespringCC")
                 } footer: {
                     Text("Uses lara's respring helper.")
-                }
+                }.laraCardRow()
             }
             .navigationTitle("Control Center")
         }

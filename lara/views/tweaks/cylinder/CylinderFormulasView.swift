@@ -49,7 +49,7 @@ struct CylinderFormulasView: View {
                         .font(.footnote)
                         .foregroundColor(.orange)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Formulas", icon: "function")) {
                 if formulaNames.isEmpty {
@@ -87,7 +87,7 @@ struct CylinderFormulasView: View {
                         }
                     }
                 }
-            }
+            }.laraCardRow()
         }
         .navigationTitle("Formulas")
         .alert("Create Formula", isPresented: $showCreateAlert) {

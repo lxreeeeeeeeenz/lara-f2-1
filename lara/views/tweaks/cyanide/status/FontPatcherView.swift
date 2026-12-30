@@ -43,7 +43,7 @@ struct FontPatcherView: View {
                     Text((targets[targetIndex].path as NSString).lastPathComponent)
                         .foregroundColor(.secondary).monospaced()
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Fonts"), icon: "textformat.alt")) {
                 if fonts.isEmpty {
@@ -67,7 +67,7 @@ struct FontPatcherView: View {
                 } label: {
                     Label(L("Import Font"), systemImage: "square.and.arrow.down")
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
@@ -89,11 +89,11 @@ struct FontPatcherView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(footer: Text(L("Adapts a normal font to the system font's weight axes (and each Lock Screen clock face for the collection) before overwriting. The original is backed up in Documents/Fonts/Originals. Respring to apply."))) {
                 EmptyView()
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }
@@ -192,7 +192,11 @@ struct FontPatcherView: View {
             }
             let res = laramgr.shared.lara_overwritefile(target: target.path, data: patched)
             var ok = res.ok
-            if ok, let check = readFile(target.path) { ok = check == patched }
+            if ok, let check = readFile(target.path) {
+                let prefixOK = check.count >= patched.count && check.prefix(patched.count) == patched
+                let tailOK = check.dropFirst(patched.count).allSatisfy { $0 == 0 }
+                ok = prefixOK && tailOK
+            }
             try? fm.removeItem(atPath: outPath)
             DispatchQueue.main.async {
                 working = false

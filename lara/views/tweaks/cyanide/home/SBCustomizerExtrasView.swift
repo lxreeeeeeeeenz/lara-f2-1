@@ -30,14 +30,14 @@ struct SBCustomizerExtrasView: View {
                 stepper("Dock icons", value: $dockIcons, range: 4...7)
                 stepper("Home columns", value: $hsCols, range: 3...7)
                 stepper("Home rows", value: $hsRows, range: 4...8)
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Page Arrangement", icon: "rectangle.3.group"),
                     footer: Text("Arranges icons across pages with the requested per-page capacities. Page 1 uses the first-page count; later pages use the other-page count.")) {
                 Toggle("Arrange Pages", isOn: $arrangePages)
                 stepper("First Page Icons", value: $firstPageIcons, range: 12...49)
                 stepper("Other Page Icons", value: $otherPageIcons, range: 12...49)
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Dock App Placement", icon: "plus.app"),
                     footer: Text("Moves the given app into the Dock after Dock expansion (requires Dock capacity above 4).")) {
@@ -45,7 +45,7 @@ struct SBCustomizerExtrasView: View {
                 TextField("Dock app bundle ID (e.g. com.apple.MobileSMS)", text: $dockBundleID)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Icon Labels", icon: "textformat.abc")) {
                 Toggle("Hide Home Screen Labels", isOn: $hideLabels)
@@ -57,7 +57,7 @@ struct SBCustomizerExtrasView: View {
                     setDockLabels(false)
                 } label: { Text("Hide Dock Labels") }
                 .disabled(running || !mgr.rcready)
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Actions", icon: "wrench.and.screwdriver")) {
                 CyanideHomeRunButton(title: "Apply SBCustomizer Extras", systemImage: "checkmark.circle",
@@ -68,7 +68,7 @@ struct SBCustomizerExtrasView: View {
                                      disabled: !mgr.rcready, running: running) {
                     restoreLabels()
                 }
-            }
+            }.laraCardRow()
 
             CyanideHomeStatusBanner(text: status)
         }
@@ -108,6 +108,7 @@ struct SBCustomizerExtrasView: View {
             running = false
             status = ok ? L("Applied. Respring to refresh the Home Screen.")
                         : L("Apply failed or was partial. Check the log.")
+            if ok { TweakProfileStore.shared.update { $0.sbCustomizerExtrasEnabled = true } }
         }
     }
 

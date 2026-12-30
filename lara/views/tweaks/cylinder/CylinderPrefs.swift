@@ -12,11 +12,13 @@ import Foundation
 import Combine
 
 final class CylinderPrefs: ObservableObject {
-    @Published var enabled: Bool = true { didSet { save() } }
+    @Published var enabled: Bool = false { didSet { save() } }
     @Published var randomized: Bool = false { didSet { save() } }
     @Published var selected: [[String: String]] = [] { didSet { save() } }
     @Published var formulas: [String: [[String: String]]] = [:] { didSet { save() } }
     @Published var selectedFormula: String? { didSet { save() } }
+    /// How fast a page settles after the finger lifts; 1 is the system's own speed.
+    @Published var turnSpeed: Double = 1 { didSet { save() } }
 
     private enum Keys {
         static let enabled = "cylinder_enabled"
@@ -24,6 +26,7 @@ final class CylinderPrefs: ObservableObject {
         static let selected = "cylinder_effect"
         static let formulas = "cylinder_formula"
         static let selectedFormula = "cylinder_selectedFormula"
+        static let turnSpeed = "cylinder_turnSpeed"
     }
 
     private var loading = true
@@ -42,6 +45,8 @@ final class CylinderPrefs: ObservableObject {
             formulas = parsed
         }
         selectedFormula = d.string(forKey: Keys.selectedFormula)
+        let speed = d.double(forKey: Keys.turnSpeed)
+        if speed >= 0.5 && speed <= 3 { turnSpeed = speed }
         loading = false
     }
 
@@ -64,6 +69,7 @@ final class CylinderPrefs: ObservableObject {
         d.set(randomized, forKey: Keys.randomized)
         d.set(selected, forKey: Keys.selected)
         d.set(formulas, forKey: Keys.formulas)
+        d.set(turnSpeed, forKey: Keys.turnSpeed)
         if let selectedFormula { d.set(selectedFormula, forKey: Keys.selectedFormula) }
         else { d.removeObject(forKey: Keys.selectedFormula) }
     }

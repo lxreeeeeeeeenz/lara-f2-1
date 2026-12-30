@@ -386,7 +386,7 @@ bool ch_tweak_undo(CHTweak tweak)
         entries = [journal[@"tweaks"][me] copy] ?: @[];
     }
 
-    int restored = 0, kept = 0, changed = 0;
+    int restored = 0, kept = 0, changed = 0, lost = 0;
     for (NSDictionary *e in entries.reverseObjectEnumerator) {
         NSString *type = e[@"t"];
         if ([type isEqualToString:@"x"]) continue;
@@ -397,9 +397,10 @@ bool ch_tweak_undo(CHTweak tweak)
         if ([type isEqualToString:@"m"]) {
             uint64_t current = r_dlsym_call(R_TIMEOUT, "method_getImplementation",
                                             addr, 0, 0, 0, 0, 0, 0, 0);
+            if (!r_last_call_ok()) { lost++; continue; }
             if (current != patched || !orig) { changed++; continue; }
             r_dlsym_call(R_TIMEOUT, "method_setImplementation", addr, orig, 0, 0, 0, 0, 0, 0);
-            restored++;
+            if (r_last_call_ok()) restored++; else lost++;
             continue;
         }
         int size = [e[@"n"] intValue];
@@ -407,8 +408,16 @@ bool ch_tweak_undo(CHTweak tweak)
         if (!ch_isa_matches(ch_unhex(e[@"obj"]), ch_unhex(e[@"cls"]))) { changed++; continue; }
         uint64_t current = 0;
         // Something else has written it since: leave its value.
-        if (!ch_remote_read(addr, &current, (uint64_t)size) || current != patched) { changed++; continue; }
-        if (ch_remote_write(addr, &orig, (uint64_t)size)) restored++;
+        if (!ch_remote_read(addr, &current, (uint64_t)size)) { lost++; continue; }
+        if (current != patched) { changed++; continue; }
+        if (ch_remote_write(addr, &orig, (uint64_t)size)) restored++; else lost++;
+    }
+
+    // SpringBoard was out of reach: keep the entry so undo can be tried again.
+    if (lost > 0) {
+        ch_logf("[DST:UNDO] %s: %d change(s) could not be put back (restored=%d)\n",
+                me.UTF8String, lost, restored);
+        return false;
     }
 
     if (tweak == CHTweakDoubleTapLock) {

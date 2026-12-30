@@ -27,7 +27,7 @@ struct DragCoefficientView: View {
                 }
                 TextField("Raw coefficient", value: $coefficient, format: .number)
                     .keyboardType(.decimalPad)
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Actions", icon: "wrench.and.screwdriver")) {
                 CyanideHomeRunButton(title: "Apply Drag Coefficient", systemImage: "checkmark.circle",
@@ -43,7 +43,7 @@ struct DragCoefficientView: View {
                                      disabled: !mgr.rcready, running: running) {
                     undo()
                 }
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("Drag Coefficient")
@@ -60,6 +60,7 @@ struct DragCoefficientView: View {
             running = false
             status = ok ? L("Drag coefficient applied for this session.")
                         : L("Apply failed or could not verify the coefficient. Check the log.")
+            if ok { TweakProfileStore.shared.update { $0.dragCoefficientEnabled = (value != 1.0) } }
         }
     }
 
@@ -71,6 +72,7 @@ struct DragCoefficientView: View {
         } completion: { _ in
             running = false
             status = L("Undo completed.")
+            TweakProfileStore.shared.update { $0.dragCoefficientEnabled = false }
         }
     }
 }

@@ -112,9 +112,13 @@ enum FontOverwriteSafety {
         }
         let res = mgr.lara_overwritefile(target: target, data: sourceData)
         guard res.ok else { return (false, res.message) }
-        if let check = readFile(mgr, target), check != sourceData {
-            _ = mgr.lara_overwritefile(target: target, data: original)
-            return (false, L("Font verification failed; original restored."))
+        if let check = readFile(mgr, target) {
+            let prefixOK = check.count >= sourceData.count && check.prefix(sourceData.count) == sourceData
+            let tailOK = check.dropFirst(sourceData.count).allSatisfy { $0 == 0 }
+            if !(prefixOK && tailOK) {
+                _ = mgr.lara_overwritefile(target: target, data: original)
+                return (false, L("Font verification failed; original restored."))
+            }
         }
         lara_flush_font_caches()
         return (true, L("Font applied. Respring to see the change."))
@@ -151,7 +155,7 @@ struct FontPicker: View {
                         Text("No repos added yet.")
                             .foregroundColor(.secondary)
                     }
-                }
+                }.laraCardRow()
 
                 ForEach(repostore.repos) { repo in
                     Section {
@@ -175,7 +179,7 @@ struct FontPicker: View {
                         }
                     } header: {
                         Text(repo.data?.name ?? repo.url)
-                    }
+                    }.laraCardRow()
                 }
 
                 ForEach(repostore.repos) { repo in
@@ -188,7 +192,7 @@ struct FontPicker: View {
                             Text("Emojis — \(repodata.name)")
                         } footer: {
                             Text(L("Emoji/system-critical font overwrite is disabled for stability (keyboard/emoji crashes)."))
-                        }
+                        }.laraCardRow()
                     }
                 }
 	                
@@ -202,6 +206,9 @@ struct FontPicker: View {
                     .padding(.vertical, 5)
                     Button(role: .destructive) {
                         let result = FontOverwriteSafety.restore(mgr: mgr, target: selectedTarget.path)
+                        if result.ok {
+                            TweakProfileStore.shared.update { $0.appliedFonts.removeValue(forKey: selectedTarget.path) }
+                        }
                         mgr.logmsg("[Fonts] restore target=\(selectedTarget.rawValue) ok=\(result.ok) \(result.message)")
                     } label: {
                         Label(L("Restore Original Font"), systemImage: "arrow.counterclockwise")
@@ -218,6 +225,9 @@ struct FontPicker: View {
                                 }
                                 let url = URL(fileURLWithPath: font.path)
                                 let result = FontOverwriteSafety.backupAndOverwrite(mgr: mgr, target: selectedTarget.path, sourceURL: url)
+                                if result.ok {
+                                    TweakProfileStore.shared.update { $0.appliedFonts[selectedTarget.path] = font.path }
+                                }
                                 result.ok ? mgr.logmsg("font changed to \(font.name)") : mgr.logmsg("font overwrite refused: \(result.message)")
                             } label: {
                                 Text(font.name)
@@ -233,7 +243,7 @@ struct FontPicker: View {
                     Text("Settings")
                 } footer: {
                     Text("Some custom fonts will not work for app icons and other stuff, some will not work at all. If you want them to work, patch your .ttf [here](https://neonmodder123.github.io/lara-font-patcher/).")
-                }
+                }.laraCardRow()
                 
                 Section {
                     Text(globallogger.logs.last ?? L("No logs yet"))
@@ -242,7 +252,7 @@ struct FontPicker: View {
                     Button("Respring") {
                         mgr.respring()
                     }
-                }
+                }.laraCardRow()
             }
             .navigationTitle("Font Overwrite")
             .task {
@@ -425,6 +435,9 @@ struct repofontrow: View {
         Button {
             if iddownloaded, let localurl {
                 let result = FontOverwriteSafety.backupAndOverwrite(mgr: mgr, target: laramgr.fontpath, sourceURL: localurl)
+                if result.ok {
+                    TweakProfileStore.shared.update { $0.appliedFonts[laramgr.fontpath] = localurl.path }
+                }
                 result.ok ? mgr.logmsg("font changed to \(font.name)") : mgr.logmsg("font overwrite refused: \(result.message)")
             } else {
                 Task {
@@ -542,7 +555,7 @@ struct FontRepoView: View {
                     Text("Repos")
                 } footer: {
                     Text("Make a repo by forking the [template repo](https://github.com/rooootdev/larafonts/) on GitHub and adding your custom fonts there.")
-                }
+                }.laraCardRow()
             }
             .navigationTitle("Font Repos")
             .toolbar {

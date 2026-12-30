@@ -7,18 +7,26 @@ mkdir -p build
 echo "Build Started!"
 echo
 
-xcodebuild \
-  -project lara.xcodeproj \
-  -scheme lara \
-  -configuration Debug \
-  -sdk iphoneos \
-  -arch arm64e \
-  CODE_SIGNING_ALLOWED=NO \
-  CODE_SIGNING_REQUIRED=NO \
-  CODE_SIGN_IDENTITY="" \
-  CODE_SIGN_ENTITLEMENTS="Config/lara.entitlements" \
-  archive \
-  -archivePath "$PWD/build/lara.xcarchive" 2>&1 | xcpretty
+XCODEBUILD_LOG="$PWD/build/xcodebuild.log"
+XCODEBUILD_CMD=(
+  xcodebuild
+  -project lara.xcodeproj
+  -scheme lara
+  -configuration Debug
+  -sdk iphoneos
+  -arch arm64e
+  CODE_SIGNING_ALLOWED=NO
+  CODE_SIGNING_REQUIRED=NO
+  CODE_SIGN_IDENTITY=""
+  CODE_SIGN_ENTITLEMENTS="Config/lara.entitlements"
+  archive
+  -archivePath "$PWD/build/lara.xcarchive"
+)
+if command -v xcpretty >/dev/null 2>&1; then
+  "${XCODEBUILD_CMD[@]}" 2>&1 | tee "$XCODEBUILD_LOG" | xcpretty
+else
+  "${XCODEBUILD_CMD[@]}" 2>&1 | tee "$XCODEBUILD_LOG"
+fi
 
 APP_PATH="$PWD/build/lara.xcarchive/Products/Applications/lara.app"
 if [ ! -d "$APP_PATH" ]; then
@@ -37,6 +45,7 @@ if ! command -v ldid >/dev/null 2>&1; then
 fi
 ldid -SConfig/lara.entitlements "$PWD/build/Payload/lara.app/lara"
 (cd "$PWD/build" && /usr/bin/zip -qry lara.ipa Payload)
+unzip -t "$PWD/build/lara.ipa" >/dev/null
 
 echo
 echo "build successful!"

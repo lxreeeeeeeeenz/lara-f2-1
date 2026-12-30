@@ -19,26 +19,8 @@ struct CylinderTweaksView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundColor(.orange)
-                        Text(L("NOT WORKING"))
-                            .font(.caption)
-                            .fontWeight(.semibold)
-                            .foregroundColor(.orange)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.orange.opacity(0.12))
-                            .clipShape(Capsule())
-                        Spacer()
-                    }
-                    Text(L("Live SpringBoard per-frame animation is not applied by this port; the catalog, Lua preview, prefs and hook probe remain available."))
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                }
                 Section(header: HeaderLabel(text: "Cylinder", icon: "circle.dashed"),
-                        footer: Text("Cylinder-Reborn feature port: Lua-driven icon page-swipe effects. Enabled/randomize/effect/formula settings mirror com.ryannair05.cylinder.")) {
+                        footer: Text(L("Randomize gives each page its own random selected effect on Apply."))) {
                     Toggle(L("Enable Cylinder"), isOn: $prefs.enabled)
                     Toggle(L("Randomize Effects"), isOn: $prefs.randomized)
                         .disabled(!prefs.enabled)
@@ -52,19 +34,35 @@ struct CylinderTweaksView: View {
                     Text(prefs.selectedSummary)
                         .font(.footnote)
                         .foregroundColor(.secondary)
-                }
+                }.laraCardRow()
+
+                Section(footer: Text(L("Connects to SpringBoard first if needed. Use after changing effects or speed, or after a restart."))) {
+                    CylinderReapplyRow(mgr: mgr, enabled: prefs.enabled && !prefs.selected.isEmpty)
+                }.laraCardRow()
+
+                Section(header: HeaderLabel(text: "Page Turn Speed", icon: "speedometer"),
+                        footer: Text(L("How fast a page settles after you let go. Reapply to use a new speed."))) {
+                    HStack {
+                        Slider(value: $prefs.turnSpeed, in: 0.5...3, step: 0.25)
+                        Text(String(format: "%.2f×", prefs.turnSpeed))
+                            .monospacedDigit()
+                            .foregroundColor(.secondary)
+                    }
+                    if prefs.turnSpeed != 1 {
+                        Button(L("Reset to Normal")) { prefs.turnSpeed = 1 }
+                    }
+                }.laraCardRow()
 
                 Section(header: HeaderLabel(text: "Effects", icon: "sparkles")) {
                     NavigationLink("Effects Library", destination: CylinderEffectsView(mgr: mgr, prefs: prefs, catalog: catalog))
                     NavigationLink("Formulas", destination: CylinderFormulasView(prefs: prefs, catalog: catalog))
                     NavigationLink("Lua Preview", destination: CylinderPreviewView(prefs: prefs, catalog: catalog))
-                }
+                }.laraCardRow()
 
                 Section(header: HeaderLabel(text: "SpringBoard", icon: "square.stack.3d.up"),
-                        footer: Text("Cylinder's live animation needs in-SpringBoard per-frame Lua execution. lara's RemoteCall can probe hook points, substitute existing IMPs and write prefs, but cannot inject new code into SpringBoard; the SpringBoard screen reports what works and the exact hook points still needed.")) {
+                        footer: Text(L("Apply to Home Screen lives here. Apply again after changing layout or after a respring."))) {
                     NavigationLink("SpringBoard Apply & Hooks", destination: CylinderSpringBoardView(mgr: mgr, prefs: prefs, catalog: catalog))
-                        .disabled(!mgr.dsready)
-                }
+                }.laraCardRow()
 
                 Section(header: HeaderLabel(text: "Bundled Scripts", icon: "doc.text")) {
                     HStack {
@@ -90,17 +88,8 @@ struct CylinderTweaksView: View {
                             .font(.footnote)
                             .foregroundColor(.orange)
                     }
-                }
+                }.laraCardRow()
 
-                Section(header: HeaderLabel(text: "Credits & License", icon: "info.circle")) {
-                    Text("Cylinder-Reborn by Ryan Nair (ryannair05), originally Cylinder by Reed Weichler (rweichler), with effects by Beta382, JGTweaks, KnifeOfPi, Qaanol, ViktorX11, cylgom, gertab, r_idn, supermamon and contributors. MIT License.")
-                        .font(.footnote)
-                    Text("Embedded Lua 5.5.1, Copyright © 1994–2026 Lua.org, PUC-Rio, MIT License.")
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                    Link("Cylinder-Reborn on GitHub", destination: URL(string: "https://github.com/ryannair05/Cylinder-Reborn")!)
-                    Link("Lua", destination: URL(string: "https://www.lua.org")!)
-                }
             }
             .navigationTitle("Cylinder")
             .onAppear {

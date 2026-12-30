@@ -58,4 +58,9 @@ bool themer_stop_in_session(void);
 // the next SB incarnation.
 void themer_forget_remote_state(void);
 
+// Record the active SpringBoard incarnation (pid, task). If it differs from
+// the previous incarnation, drop stale remote pointers automatically; if it
+// matches, keep cached images and active theme data intact.
+void themer_note_session(int pid, uint64_t taskAddr);
+
 #endif /* themer_h */

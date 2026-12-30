@@ -58,7 +58,7 @@ struct SizeAnalyzerView: View {
                 HeaderLabel(text: "Folder", icon: "chart.pie.fill")
             } footer: {
                 Text("Shows immediate children of the selected folder sorted by recursive size. Tap a folder to drill into it. Requires the sandbox escape.")
-            }
+            }.laraCardRow()
 
             Section {
                 if entries.isEmpty && !scanning {
@@ -103,7 +103,7 @@ struct SizeAnalyzerView: View {
                 }
             } header: {
                 HeaderLabel(text: "Entries", icon: "list.number")
-            }
+            }.laraCardRow()
         }
         .navigationTitle("Size Analyzer")
         .onAppear {

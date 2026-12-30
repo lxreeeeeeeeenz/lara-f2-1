@@ -23,7 +23,7 @@ struct InstallerPackageDetailView: View {
                     Text(L(warning))
                         .font(.footnote)
                         .foregroundColor(.red)
-                }
+                }.laraCardRow()
             }
 
             if let issues = package.knownIssues, !issues.isEmpty {
@@ -34,7 +34,7 @@ struct InstallerPackageDetailView: View {
                     }
                 } header: {
                     HeaderLabel(text: "Known Issues", icon: "exclamationmark.triangle.fill")
-                }
+                }.laraCardRow()
             }
 
             Section {
@@ -70,7 +70,7 @@ struct InstallerPackageDetailView: View {
                 }
             } header: {
                 HeaderLabel(text: "Information", icon: "info.circle")
-            }
+            }.laraCardRow()
 
             if package.kind == .repoTweak, let url = package.repoURL, let tid = package.repoTweakID,
                !params.isEmpty {
@@ -85,7 +85,7 @@ struct InstallerPackageDetailView: View {
                     }
                 } header: {
                     HeaderLabel(text: "Parameters", icon: "slider.horizontal.3")
-                }
+                }.laraCardRow()
             }
 
             if package.kind == .directTool, let dest = package.directDestination {
@@ -95,7 +95,7 @@ struct InstallerPackageDetailView: View {
                     }
                 } header: {
                     HeaderLabel(text: "Open", icon: "arrow.up.forward.app")
-                }
+                }.laraCardRow()
             } else {
                 let installed = package.isInstalled
                 let intent = queue.intent(for: package)
@@ -120,7 +120,7 @@ struct InstallerPackageDetailView: View {
                     } else if package.kind == .toggle && package.enabledKey == QuickLoaderStore.enabledKey && !mgr.rcready {
                         Text("QuickLoader needs an open RemoteCall session to run scripts.")
                     }
-                }
+                }.laraCardRow()
             }
         }
         .navigationTitle(package.name)

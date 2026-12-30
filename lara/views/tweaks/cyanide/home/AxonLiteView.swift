@@ -32,6 +32,7 @@ final class AxonLiteController: ObservableObject {
         }
         lock.lock(); flag = true; lock.unlock()
         running = true
+        TweakProfileStore.shared.setExtraSavedActive("axonLite", active: true)
         status = L("Running. Keep lara in the foreground.")
         CyanideHomeRuntime.bootstrap()
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -59,6 +60,7 @@ final class AxonLiteController: ObservableObject {
             DispatchQueue.main.async {
                 self.running = false
                 self.status = L("Stopped.")
+                TweakProfileStore.shared.setExtraSavedActive("axonLite", active: false)
                 mgr.logmsg("(ch) Axon Lite stopped")
             }
         }
@@ -98,7 +100,7 @@ struct AxonLiteView: View {
                     Text(L("Reset Selection to All"))
                 }
                 .disabled(!mgr.rcready || !controller.running)
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: controller.status)
         }
         .navigationTitle("Axon Lite")

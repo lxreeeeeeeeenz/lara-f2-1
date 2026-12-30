@@ -368,7 +368,7 @@ static uint64_t gl_alloc_init_with_items(const char *className, uint64_t items)
 {
     uint64_t cls = r_class(className);
     if (!r_is_objc_ptr(cls) || !r_is_objc_ptr(items)) return 0;
-    uint64_t obj = r_msg2(cls, "alloc", 0, 0, 0, 0);
+    uint64_t obj = r_msg2_main(cls, "alloc", 0, 0, 0, 0);
     if (!r_is_objc_ptr(obj)) return 0;
     uint64_t inited = r_msg2_main(obj, "initWithItems:", items, 0, 0, 0);
     return r_is_objc_ptr(inited) ? inited : obj;
@@ -378,7 +378,7 @@ static uint64_t gl_animator_for_reference_view(uint64_t referenceView)
 {
     uint64_t cls = r_class("UIDynamicAnimator");
     if (!r_is_objc_ptr(cls) || !r_is_objc_ptr(referenceView)) return 0;
-    uint64_t obj = r_msg2(cls, "alloc", 0, 0, 0, 0);
+    uint64_t obj = r_msg2_main(cls, "alloc", 0, 0, 0, 0);
     if (!r_is_objc_ptr(obj)) return 0;
     uint64_t inited = r_msg2_main(obj, "initWithReferenceView:", referenceView, 0, 0, 0);
     return r_is_objc_ptr(inited) ? inited : obj;
@@ -388,7 +388,7 @@ static uint64_t gl_view_with_frame(GL_CGRect frame)
 {
     uint64_t cls = r_class("UIView");
     if (!r_is_objc_ptr(cls) || !gl_rect_valid(frame)) return 0;
-    uint64_t obj = r_msg2(cls, "alloc", 0, 0, 0, 0);
+    uint64_t obj = r_msg2_main(cls, "alloc", 0, 0, 0, 0);
     if (!r_is_objc_ptr(obj)) return 0;
     uint64_t inited = r_msg2_main_raw(obj, "initWithFrame:",
                                       &frame, sizeof(frame),
@@ -974,7 +974,12 @@ static bool gl_build_group_ios26_per_icon(uint64_t groups,
 {
     enum { ICON_CAP = 256 };
     uint64_t iconViews[ICON_CAP] = {0};
-    int iconCount = ch_collect_views_main(listView, iconViewCls, iconViews, ICON_CAP);
+    uint32_t oldCollectSettle = r_settle_us(0);
+    int iconCount = gl_icon_views_from_list(listView, iconViewCls, iconViews, ICON_CAP);
+    r_settle_us(oldCollectSettle);
+    if (iconCount <= 0) {
+        iconCount = ch_collect_views_main(listView, iconViewCls, iconViews, ICON_CAP);
+    }
     if (iconCount <= 0) {
         ch_logf("[GRAVITY] live: root has 0 SBIconViews\n");
         return false;
@@ -1067,6 +1072,7 @@ static bool gl_build_group_ios26_per_icon(uint64_t groups,
     if (r_is_objc_ptr(collision)) {
         gl_set_bool(collision, "setTranslatesReferenceBoundsIntoBoundary:", true);
         r_msg2_main(animator, "addBehavior:", collision, 0, 0, 0);
+        gl_set_bool(collision, "setActive:", true);
         gl_release(collision);
     }
 
@@ -1079,6 +1085,7 @@ static bool gl_build_group_ios26_per_icon(uint64_t groups,
         gl_set_double(itemBehavior, "setAngularResistance:", 0.0);
         gl_set_bool(itemBehavior, "setAllowsRotation:", config.allowsRotation);
         r_msg2_main(animator, "addBehavior:", itemBehavior, 0, 0, 0);
+        gl_set_bool(itemBehavior, "setActive:", true);
         gl_release(itemBehavior);
     }
 
@@ -1087,6 +1094,7 @@ static bool gl_build_group_ios26_per_icon(uint64_t groups,
         gl_set_double(gravity, "setAngle:", M_PI_2);
         gl_set_double(gravity, "setMagnitude:", 3.0);
         r_msg2_main(animator, "addBehavior:", gravity, 0, 0, 0);
+        gl_set_bool(gravity, "setActive:", true);
         int n = __atomic_load_n(&s_gravity_ptr_count, __ATOMIC_RELAXED);
         if (n < 8) {
             s_gravity_ptrs[n] = gravity;
@@ -1280,6 +1288,7 @@ static bool gl_build_group_snapshot(uint64_t groups,
             r_msg2_main(collision, "setCollisionMode:", 3, 0, 0, 0);
         }
         r_msg2_main(animator, "addBehavior:", collision, 0, 0, 0);
+        gl_set_bool(collision, "setActive:", true);
         gl_release(collision);
     }
 
@@ -1292,6 +1301,7 @@ static bool gl_build_group_snapshot(uint64_t groups,
         gl_set_double(itemBehavior, "setAngularResistance:", config.angularResistance);
         gl_set_bool(itemBehavior, "setAllowsRotation:", config.allowsRotation);
         r_msg2_main(animator, "addBehavior:", itemBehavior, 0, 0, 0);
+        gl_set_bool(itemBehavior, "setActive:", true);
         gl_release(itemBehavior);
     }
 
@@ -1300,6 +1310,7 @@ static bool gl_build_group_snapshot(uint64_t groups,
         gl_set_double(gravity, "setAngle:", M_PI_2);
         gl_set_double(gravity, "setMagnitude:", config.magnitude);
         r_msg2_main(animator, "addBehavior:", gravity, 0, 0, 0);
+        gl_set_bool(gravity, "setActive:", true);
         int n = __atomic_load_n(&s_gravity_ptr_count, __ATOMIC_RELAXED);
         if (n < 8) {
             s_gravity_ptrs[n] = gravity;
@@ -1470,13 +1481,11 @@ static bool gl_gravity_apply_inner(CHGravityConfig config)
         return false;
     }
     int iosMajor = gl_remote_ios_major();
-    bool ios26Detected = iosMajor == 26;
     bool ios17Detected = iosMajor == 17;
-    // iOS 27 changed the SpringBoard icon-list hierarchy that the live-icon
-    // path walks; use the generic snapshot/overlay path there instead of
-    // failing the whole apply. (The snapshot path still moves the real icons
-    // via liveItems/liveParents and restores them on stop.)
-    bool useLiveIconPath = ios26Detected || ios17Detected;
+    // Move the real SBIconViews on iOS 26+ (including iOS 27): snapshots did
+    // not animate reliably with UIDynamicAnimator on 27.0.1. The live path
+    // restores every moved icon through liveItems/liveParents/liveFrames.
+    bool useLiveIconPath = iosMajor >= 26 || ios17Detected;
     ch_logf("[GRAVITY] Using iOS %d %s path.\n",
            iosMajor > 0 ? iosMajor : 0,
            useLiveIconPath
@@ -1513,7 +1522,10 @@ static bool gl_gravity_apply_inner(CHGravityConfig config)
         int processedCount = 0;
         uint64_t dockListView = gl_dock_list_view(ctrl, mgr);
 
-        uint64_t currentListView = gl_current_root_list_view_ios26_legacy(ctrl);
+        uint64_t currentListView = gl_find_home_icon_list_view(ctrl, mgr, iconViewCls, false);
+        if (!r_is_objc_ptr(currentListView)) {
+            currentListView = gl_current_root_list_view_ios26_legacy(ctrl);
+        }
         if (r_is_objc_ptr(currentListView) &&
             r_msg2(currentListView, "isKindOfClass:", listViewCls, 0, 0, 0)) {
             ch_logf("[GRAVITY] Capturing current home screen page...\n");

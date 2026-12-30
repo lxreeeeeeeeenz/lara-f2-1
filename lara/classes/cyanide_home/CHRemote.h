@@ -74,6 +74,15 @@ NS_ASSUME_NONNULL_BEGIN
 // (normally mgr.sbProc). Pass nil to clear.
 void ch_remote_set_session(RemoteCall * _Nullable proc);
 RemoteCall * _Nullable ch_remote_get_session(void);
+bool ch_remote_session_is_broken(void);
+bool ch_remote_begin_operation(void);
+void ch_remote_end_operation(void);
+void ch_remote_begin_drain(void);
+void ch_remote_wait_drain(void);
+void ch_remote_quiesce(bool on);
+void ch_remote_clear_quiesced(void);
+bool ch_remote_is_quiesced(void);
+void ch_remote_set_debug_calls(int on);
 #endif
 
 // Log sink: prints to stdout and forwards to a Swift-installed callback so the
@@ -143,6 +152,7 @@ enum { R_DELAY_NOT_SCHEDULED = 0, R_DELAY_SCHEDULED = 1, R_DELAY_UNKNOWN = 2 };
 int      r_invoke_after_delay(uint64_t obj, const char *selName, const void *a0, size_t a0Size, double delay);
 bool     r_responds_main(uint64_t obj, const char *selName);
 bool     r_is_objc_ptr(uint64_t ptr);
+bool     r_is_kind_of_class(uint64_t obj, uint64_t klass);
 uint64_t r_ivar_value(uint64_t obj, const char *ivarName);
 uint64_t r_dlsym_call(int timeout, const char *fnName,
                       uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3,

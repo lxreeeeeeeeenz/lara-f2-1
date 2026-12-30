@@ -13,6 +13,7 @@ struct SnowBoardLiteView: View {
     @State private var themes: [[String: Any]] = []
     @State private var selectedID: String = UserDefaults.standard.string(forKey: "SnowBoardLiteSelectedThemeID") ?? "builtin-ios6"
     @State private var status = ""
+    @State private var running = false
     @State private var showFolderImporter = false
     @State private var showArchiveImporter = false
 
@@ -42,17 +43,26 @@ struct SnowBoardLiteView: View {
                 } label: {
                     Label(L("Apply Theme in SpringBoard"), systemImage: "play.fill")
                 }
-                .disabled(!mgr.rcready || !cy_sbl_has_selected())
+                .disabled(running || !mgr.rcready || !cy_sbl_has_selected())
                 Button(role: .destructive) {
                     stopTheme()
                 } label: {
                     Label(L("Restore Stock Icons"), systemImage: "arrow.counterclockwise")
                 }
-                .disabled(!mgr.rcready)
+                .disabled(running || !mgr.rcready)
+                if !mgr.rcready {
+                    Text(L("RemoteCall on SpringBoard is not ready."))
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                } else if !cy_sbl_has_selected() {
+                    Text(L("Select a theme first."))
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                }
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Themes"), icon: "square.grid.2x2")) {
                 themeRow(id: "builtin-ios6", name: L("iOS 6 Theme"), builtIn: true, iconsPath: nil)
@@ -70,7 +80,7 @@ struct SnowBoardLiteView: View {
                             }
                         }
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Import"), icon: "square.and.arrow.down")) {
                 Button {
@@ -83,13 +93,16 @@ struct SnowBoardLiteView: View {
                 } label: {
                     Label(L("Import .zip / .theme Archive"), systemImage: "doc.zipper")
                 }
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }
         .navigationTitle("SnowBoard Lite")
         .onAppear {
             cySyncVarRW(mgr)
+            if (UserDefaults.standard.string(forKey: "SnowBoardLiteSelectedThemeID") ?? "").isEmpty {
+                UserDefaults.standard.set(selectedID, forKey: "SnowBoardLiteSelectedThemeID")
+            }
             reloadManifest()
         }
         .fileImporter(isPresented: $showFolderImporter, allowedContentTypes: [.folder], allowsMultipleSelection: false) { result in
@@ -157,32 +170,59 @@ struct SnowBoardLiteView: View {
     }
 
     private func applyTheme() {
-        guard let proc = cyProcPtr(mgr) else {
+        guard !running else { return }
+        guard mgr.rcready, mgr.sbProc != nil else {
             status = L("RemoteCall on SpringBoard is not ready.")
             return
         }
-        UserDefaults.standard.set(selectedID, forKey: "SnowBoardLiteSelectedThemeID")
+        cySyncVarRW(mgr)
+        let themeID = selectedID
+        UserDefaults.standard.set(themeID, forKey: "SnowBoardLiteSelectedThemeID")
         UserDefaults.standard.set(true, forKey: "SnowBoardLiteEnabled")
+        running = true
         status = L("Applying theme…")
-        DispatchQueue.global(qos: .userInitiated).async {
-            let ok = cy_sbl_apply(proc)
-            DispatchQueue.main.async {
-                status = ok ? L("Theme applied.") : L("Theme apply failed. Check the log.")
-                mgr.logmsg("[SnowBoard Lite] apply ok=\(ok)")
+        CyanideHomeRuntime.runSpringBoardWithSession(mgr, name: "SnowBoard Lite apply", work: { proc in
+            guard UserDefaults.standard.string(forKey: "SnowBoardLiteSelectedThemeID") == themeID,
+                  UserDefaults.standard.bool(forKey: "SnowBoardLiteEnabled") else {
+                return false
             }
-        }
+            return cy_sbl_apply(Unmanaged.passUnretained(proc).toOpaque())
+        }, completion: { ok in
+            running = false
+            if ok {
+                status = L("Theme applied.")
+            } else if let err = mgr.rcLastError, !err.isEmpty {
+                status = err
+            } else {
+                status = L("Theme apply failed. Check the log.")
+            }
+            mgr.logmsg("[SnowBoard Lite] apply ok=\(ok)")
+        })
     }
 
     private func stopTheme() {
-        guard let proc = cyProcPtr(mgr) else { return }
-        UserDefaults.standard.set(false, forKey: "SnowBoardLiteEnabled")
-        DispatchQueue.global(qos: .userInitiated).async {
-            let ok = cy_sbl_stop(proc)
-            DispatchQueue.main.async {
-                status = ok ? L("Stock icons restored.") : L("Restore failed. Respring may be needed.")
-                mgr.logmsg("[SnowBoard Lite] stop ok=\(ok)")
-            }
+        guard !running else { return }
+        guard mgr.rcready, mgr.sbProc != nil else {
+            status = L("RemoteCall on SpringBoard is not ready.")
+            return
         }
+        cySyncVarRW(mgr)
+        UserDefaults.standard.set(false, forKey: "SnowBoardLiteEnabled")
+        running = true
+        status = L("Restoring stock icons…")
+        CyanideHomeRuntime.runSpringBoardWithSession(mgr, name: "SnowBoard Lite stop", work: { proc in
+            return cy_sbl_stop(Unmanaged.passUnretained(proc).toOpaque())
+        }, completion: { ok in
+            running = false
+            if ok {
+                status = L("Stock icons restored.")
+            } else if let err = mgr.rcLastError, !err.isEmpty {
+                status = err
+            } else {
+                status = L("Restore failed. Respring may be needed.")
+            }
+            mgr.logmsg("[SnowBoard Lite] stop ok=\(ok)")
+        })
     }
 
     private func handleImport(_ result: Result<[URL], Error>, archive: Bool) {

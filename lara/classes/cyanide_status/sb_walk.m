@@ -106,6 +106,35 @@ static int sb_collect_views_via_bridge_root(uint64_t root, const char *className
     return found;
 }
 
+// -[UIView subviews] returns an autoreleased snapshot. On the main thread the
+// autorelease pool can drain between marshaled hops, so the snapshot can be
+// freed (or reused) before the next main-thread call; that surfaced on iOS 27
+// as empty SBIconListView walks and an EXC_BAD_ACCESS inside the BFS. Read the
+// view's retained _subviews ivar directly instead (pure runtime/memory read),
+// then query that owned array on the main thread.
+static uint64_t sw_view_subviews(uint64_t view)
+{
+    static uint64_t off = 0;
+    static bool probed = false;
+    if (!probed) {
+        probed = true;
+        uint64_t cls = r_class("UIView");
+        uint64_t name = r_alloc_str("_subviews");
+        if (r_is_objc_ptr(cls) && name) {
+            uint64_t ivar = r_dlsym_call(R_TIMEOUT, "class_getInstanceVariable",
+                                         cls, name, 0, 0, 0, 0, 0, 0);
+            if (ivar) {
+                off = r_dlsym_call(R_TIMEOUT, "ivar_getOffset",
+                                   ivar, 0, 0, 0, 0, 0, 0, 0);
+            }
+        }
+        if (name) r_free(name);
+        if (off == 0) printf("[SB_WALK] UIView _subviews ivar unavailable; using subviews fallback\n");
+    }
+    if (off == 0 || !view) return 0;
+    return remote_read64(view + off);
+}
+
 static int sb_collect_views_impl(bool onMain, uint64_t root, uint64_t klass,
                                  uint64_t *out, int cap)
 {
@@ -121,9 +150,6 @@ static int sb_collect_views_impl(bool onMain, uint64_t root, uint64_t klass,
     uint64_t selSub    = r_sel("subviews");
     uint64_t selCnt    = r_sel("count");
     uint64_t selObj    = r_sel("objectAtIndex:");
-    uint64_t selKind   = r_sel("isKindOfClass:");
-    uint64_t selRet    = r_sel("retain");
-    uint64_t selRel    = r_sel("release");
 
     enum { QMAX = 4096 };
     static uint64_t q[QMAX];
@@ -132,24 +158,30 @@ static int sb_collect_views_impl(bool onMain, uint64_t root, uint64_t klass,
     while (head < tail && visited < QMAX) {
         uint64_t v = q[head++];
         visited++;
-        if (!v) continue;
-        if (sw_msg(onMain, v, selKind, klass, 0, 0, 0)) {
+        if (!r_is_objc_ptr(v)) continue;
+        // Runtime class-walk instead of -isKindOfClass: so the walk never sends
+        // a message to a live UIView from the worker thread (and never needs
+        // the autoreleased subviews snapshot).
+        if (r_is_kind_of_class(v, klass)) {
             if (found < cap) out[found++] = v;
             continue;
         }
-        uint64_t subs = sw_msg(onMain, v, selSub, 0, 0, 0, 0);
-        if (!subs) continue;
-        // -[UIView subviews] returns an autoreleased snapshot; on the main
-        // thread the pool can drain between the marshaled hops below, so hold a
-        // reference for the duration of the read (harmless off-main too).
-        sw_msg(onMain, subs, selRet, 0, 0, 0, 0);
+        uint64_t subs = sw_view_subviews(v);
+        bool subsOwned = false;
+        if (!r_is_objc_ptr(subs)) {
+            // Fallback for non-UIView roots (or if the ivar layout changed):
+            // retain the snapshot immediately.
+            subs = r_msg2_main_retained(v, "subviews");
+            subsOwned = r_is_objc_ptr(subs);
+        }
+        if (!r_is_objc_ptr(subs)) continue;
         uint64_t cn = sw_msg(onMain, subs, selCnt, 0, 0, 0, 0);
         if (cn > 256) cn = 256;
         for (uint64_t i = 0; i < cn && tail < QMAX; i++) {
             uint64_t c = sw_msg(onMain, subs, selObj, i, 0, 0, 0);
             if (c) q[tail++] = c;
         }
-        sw_msg(onMain, subs, selRel, 0, 0, 0, 0);
+        if (subsOwned) r_msg(subs, r_sel("release"), 0, 0, 0, 0);
     }
     return found;
 }
@@ -248,8 +280,17 @@ static int sb_collect_views_in_windows_impl(bool onMain, uint64_t klass,
     if (!app) return 0;
 
     int n = 0;
-    uint64_t wins = sw_safe_msg(onMain, app, "windows", 0, 0, 0, 0);
-    if (wins) {
+    // Prefer the retained _windows ivar; -[UIApplication windows] returns an
+    // autoreleased array that can be drained between main-thread hops.
+    uint64_t wins = r_ivar_value(app, "_windows");
+    bool winsOwned = false;
+    uint64_t nsArrayCls = r_class("NSArray");
+    if (!(r_is_objc_ptr(wins) && r_is_kind_of_class(wins, nsArrayCls)) &&
+        r_responds_main(app, "windows")) {
+        wins = r_msg2_main_retained(app, "windows");
+        winsOwned = r_is_objc_ptr(wins);
+    }
+    if (r_is_objc_ptr(wins)) {
         uint64_t wc = sw_msg(onMain, wins, r_sel("count"), 0, 0, 0, 0);
         if (wc > 32) wc = 32;
         for (uint64_t i = 0; i < wc && n < cap; i++) {
@@ -257,8 +298,9 @@ static int sb_collect_views_in_windows_impl(bool onMain, uint64_t klass,
             if (w) n += sb_collect_views_impl(onMain, w, klass, out + n, cap - n);
         }
     }
-    if (n == 0) {
-        uint64_t kw = sw_safe_msg(onMain, app, "keyWindow", 0, 0, 0, 0);
+    if (winsOwned) r_msg(wins, r_sel("release"), 0, 0, 0, 0);
+    if (n == 0 && r_responds_main(app, "keyWindow")) {
+        uint64_t kw = r_msg2_main(app, "keyWindow", 0, 0, 0, 0);
         if (kw) n += sb_collect_views_impl(onMain, kw, klass, out + n, cap - n);
     }
     return n;

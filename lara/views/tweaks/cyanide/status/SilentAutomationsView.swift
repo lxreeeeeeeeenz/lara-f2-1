@@ -23,7 +23,7 @@ struct SilentAutomationsView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
                     run(L("Hide"), hide: true)
@@ -37,8 +37,8 @@ struct SilentAutomationsView: View {
                     Label(L("Show Shortcuts Notifications"), systemImage: "bell.fill")
                 }
                 .disabled(working || !mgr.rcready)
-            }
-            Section(footer: Text(L("Writes Shortcuts' notification authorization through SpringBoard's bulletin server. Automations still run; only the banner is hidden."))) { EmptyView() }
+            }.laraCardRow()
+            Section(footer: Text(L("Writes Shortcuts' notification authorization through SpringBoard's bulletin server. Automations still run; only the banner is hidden."))) { EmptyView() }.laraCardRow()
             CyanideStatusLogBox()
         }
         .navigationTitle("Silent Automations")
@@ -76,6 +76,9 @@ struct SilentAutomationsView: View {
                 working = false
                 authStatus = now
                 status = result == 0 ? LF("%@ saved.", label) : (result == 1 ? L("Sent; not yet saved.") : L("Failed or unsupported."))
+                if result == 0 {
+                    TweakProfileStore.shared.update { $0.silentAutomationsEnabled = hide }
+                }
                 mgr.logmsg("[SilentAutomations] \(label) result=\(result) auth=\(now)")
             }
         }

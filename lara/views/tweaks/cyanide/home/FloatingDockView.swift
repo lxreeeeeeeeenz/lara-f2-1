@@ -33,7 +33,7 @@ struct FloatingDockView: View {
                     Text(L(hasState ? "Active / Saved" : "Stock"))
                         .foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("iPad Dock")
@@ -53,6 +53,7 @@ struct FloatingDockView: View {
             hasState = ch_floatingdock_has_state()
             status = ok ? L("iPad Dock enabled for this session.")
                         : L("Could not enable the iPad Dock. Check the log.")
+            if ok { TweakProfileStore.shared.update { $0.floatingDockEnabled = true } }
         }
     }
 
@@ -77,6 +78,7 @@ struct FloatingDockView: View {
             running = false
             hasState = ch_floatingdock_has_state()
             status = ok ? L("Stock Dock restored.") : L("Cleanup was partial; respring restores the stock Dock.")
+            if ok { TweakProfileStore.shared.update { $0.floatingDockEnabled = false } }
         }
     }
 }

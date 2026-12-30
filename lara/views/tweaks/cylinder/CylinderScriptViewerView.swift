@@ -59,7 +59,7 @@ struct CylinderScriptViewerView: View {
                         .foregroundColor(testMessage.hasPrefix("OK") ? .green : .red)
                         .textSelection(.enabled)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Source", icon: "chevron.left.forwardslash.chevron.right")) {
                 ScrollView {
@@ -70,7 +70,7 @@ struct CylinderScriptViewerView: View {
                         .padding(.vertical, 4)
                 }
                 .frame(minHeight: 260)
-            }
+            }.laraCardRow()
         }
         .navigationTitle(effect.name)
         .navigationBarTitleDisplayMode(.inline)

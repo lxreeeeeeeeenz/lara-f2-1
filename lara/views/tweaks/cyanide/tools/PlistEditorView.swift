@@ -34,7 +34,7 @@ struct PlistEditorHomeView: View {
                 HeaderLabel(text: "Open File", icon: "folder")
             } footer: {
                 Text("Edits are written in the file's original format (binary stays binary). A backup is saved before every write.")
-            }
+            }.laraCardRow()
 
             Section {
                 ForEach(commonPaths, id: \.1) { name, p in
@@ -50,7 +50,7 @@ struct PlistEditorHomeView: View {
                 }
             } header: {
                 HeaderLabel(text: "Common Plists", icon: "list.bullet.indent")
-            }
+            }.laraCardRow()
         }
         .navigationTitle("Plist Editor")
     }
@@ -74,7 +74,7 @@ struct PlistEditorView: View {
                             .foregroundColor(.red)
                     } header: {
                         HeaderLabel(text: "Error", icon: "exclamationmark.triangle")
-                    }
+                    }.laraCardRow()
                 }
             } else {
                 PlistContainerScreen(doc: doc, path: [], title: (path as NSString).lastPathComponent)
@@ -169,7 +169,7 @@ struct PlistContainerScreen: View {
                     }
                 } header: {
                     HeaderLabel(text: "Document", icon: "doc.text")
-                }
+                }.laraCardRow()
             }
 
             Section {
@@ -188,7 +188,7 @@ struct PlistContainerScreen: View {
                 }
             } header: {
                 HeaderLabel(text: path.isEmpty ? "Root" : title, icon: "list.bullet.indent")
-            }
+            }.laraCardRow()
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -366,7 +366,7 @@ struct PlistValueEditorView: View {
                 if let message, !message.isEmpty {
                     Text(L(message))
                 }
-            }
+            }.laraCardRow()
 
             Section {
                 Button {
@@ -377,7 +377,7 @@ struct PlistValueEditorView: View {
                 .disabled(!doc.canWrite)
             } footer: {
                 Text("Apply updates the in-memory plist. Use Save File on the root screen to write it to disk.")
-            }
+            }.laraCardRow()
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)

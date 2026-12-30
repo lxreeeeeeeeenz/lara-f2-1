@@ -35,7 +35,7 @@ struct StatBarView: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Display"), icon: "slider.horizontal.3")) {
                 Toggle(L("Celsius"), isOn: $celsius)
@@ -53,7 +53,7 @@ struct StatBarView: View {
                     }
                     Slider(value: $refresh, in: 0.5...5.0, step: 0.5)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
@@ -74,7 +74,7 @@ struct StatBarView: View {
                     Label(L("Stop Overlay"), systemImage: "stop.fill")
                 }
                 .disabled(!mgr.rcready)
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }
@@ -107,6 +107,7 @@ struct StatBarView: View {
         guard mgr.rcready else { return }
         timer?.invalidate()
         running = true
+        TweakProfileStore.shared.setExtraSavedActive("statBar", active: true)
         applyOnce()
         timer = Timer.scheduledTimer(withTimeInterval: max(0.5, refresh), repeats: true) { _ in
             applyOnce()
@@ -117,6 +118,7 @@ struct StatBarView: View {
         timer?.invalidate()
         timer = nil
         running = false
+        TweakProfileStore.shared.setExtraSavedActive("statBar", active: false)
         guard let proc = cyProcPtr(mgr) else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             let ok = cy_statbar_stop(proc)

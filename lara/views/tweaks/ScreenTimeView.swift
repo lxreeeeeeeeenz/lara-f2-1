@@ -31,7 +31,7 @@ struct ScreenTimeView: View {
                         .foregroundColor(backupExists ? .green : .secondary)
                         .monospaced()
                 }
-            }
+            }.laraCardRow()
 
             Section(
                 header: HeaderLabel(text: "Daemons", icon: "gearshape.2"),
@@ -45,7 +45,7 @@ struct ScreenTimeView: View {
                     .disabled(isWorking || screenTimeDisabled)
                 Toggle("Familycircled", isOn: $killFamilycircled)
                     .disabled(isWorking || screenTimeDisabled)
-            }
+            }.laraCardRow()
 
             Section(
                 header: HeaderLabel(text: "Actions", icon: "wrench.and.screwdriver"),
@@ -80,7 +80,7 @@ struct ScreenTimeView: View {
                     }
                 }
                 .disabled(isWorking || !screenTimeDisabled)
-            }
+            }.laraCardRow()
         }
         .navigationTitle("Screen Time")
         .onAppear {

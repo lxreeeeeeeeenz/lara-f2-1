@@ -73,7 +73,7 @@ struct CacheCleanerView: View {
                 HeaderLabel(text: "Summary", icon: "trash.fill")
             } footer: {
                 Text("Only app Library/Caches and tmp folders, exact crash-log roots, and custom targets you add are cleaned. Active apps and system apps are not selected.")
-            }
+            }.laraCardRow()
 
             Section {
                 Button {
@@ -120,7 +120,7 @@ struct CacheCleanerView: View {
                 HeaderLabel(text: "Custom Targets", icon: "folder.badge.gearshape")
             } footer: {
                 Text("Custom targets are stored per app bundle ID + relative container path. 'Auto' pre-selects them after a scan like caches.")
-            }
+            }.laraCardRow()
 
             if crashItem != nil || !customItems.isEmpty {
                 Section {
@@ -138,7 +138,7 @@ struct CacheCleanerView: View {
                     }
                 } header: {
                     HeaderLabel(text: "Custom & Crash Logs", icon: "exclamationmark.triangle")
-                }
+                }.laraCardRow()
             }
 
             Section {
@@ -156,7 +156,7 @@ struct CacheCleanerView: View {
                 }
             } header: {
                 HeaderLabel(text: "App Caches", icon: "internaldrive")
-            }
+            }.laraCardRow()
 
             Section {
                 Button {
@@ -183,7 +183,7 @@ struct CacheCleanerView: View {
                 .disabled(!mgr.sbxready || scanning || cleaning || selectedCount == 0)
             } header: {
                 HeaderLabel(text: "Actions", icon: "wrench.and.screwdriver")
-            }
+            }.laraCardRow()
         }
         .navigationTitle("Cache Cleaner")
         .toolbar {
@@ -376,13 +376,13 @@ private struct AddCleanerTargetView: View {
                 HeaderLabel(text: "Custom Target", icon: "folder.badge.plus")
             } footer: {
                 Text("Path is relative to the app's data container, under Library, Documents, or tmp. App settings folders are refused.")
-            }
+            }.laraCardRow()
             if let errorMessage {
                 Section {
                     Text(errorMessage)
                         .foregroundColor(.red)
                         .font(.footnote)
-                }
+                }.laraCardRow()
             }
             Section {
                 Button("Add Target") {
@@ -397,7 +397,7 @@ private struct AddCleanerTargetView: View {
                     }
                 }
                 .disabled(selectedBundleID.isEmpty || relativePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
+            }.laraCardRow()
         }
         .navigationTitle("Add Target")
         .navigationBarTitleDisplayMode(.inline)

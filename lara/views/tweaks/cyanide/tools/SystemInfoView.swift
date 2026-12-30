@@ -35,13 +35,13 @@ struct SystemInfoView: View {
                 ForEach(deviceRows) { row in
                     LabeledContent(row.label, value: row.value)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Kernel Access", icon: "cpu")) {
                 ForEach(kernelRows) { row in
                     LabeledContent(row.label, value: row.value)
                 }
-            }
+            }.laraCardRow()
 
             Section {
                 ForEach(batteryRows) { row in
@@ -61,13 +61,13 @@ struct SystemInfoView: View {
                 HeaderLabel(text: "Battery", icon: "battery.75")
             } footer: {
                 Text(L(batteryStatus))
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Storage", icon: "internaldrive")) {
                 ForEach(storageRows) { row in
                     LabeledContent(row.label, value: row.value)
                 }
-            }
+            }.laraCardRow()
 
             Section {
                 Picker("Sort Apps By", selection: $sort) {
@@ -131,7 +131,7 @@ struct SystemInfoView: View {
                 HeaderLabel(text: apps.isEmpty ? "Apps" : "\(apps.count) Apps", icon: "square.grid.2x2")
             } footer: {
                 Text("Installed apps only, app bundle plus data container. Shared App Group data and system apps are not included, so Settings can show larger numbers. \"≥\" marks an app whose folders couldn't all be read.")
-            }
+            }.laraCardRow()
         }
         .navigationTitle("System Info")
         .onAppear {

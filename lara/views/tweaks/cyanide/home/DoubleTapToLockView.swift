@@ -22,7 +22,7 @@ struct DoubleTapToLockView: View {
                                      disabled: !mgr.rcready, running: running) {
                     undo()
                 }
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("Double-Tap to Lock")
@@ -38,6 +38,7 @@ struct DoubleTapToLockView: View {
             running = false
             status = ok ? L("Double-tap to lock enabled.")
                         : L("Double-Tap to Lock failed. Check the log.")
+            if ok { TweakProfileStore.shared.update { $0.doubleTapToLock = true } }
         }
     }
 
@@ -49,6 +50,7 @@ struct DoubleTapToLockView: View {
         } completion: { _ in
             running = false
             status = L("Undo completed.")
+            TweakProfileStore.shared.update { $0.doubleTapToLock = false }
         }
     }
 }

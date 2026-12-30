@@ -41,6 +41,7 @@ final class RemoteProfileUpdater {
     // host is unavailable (transport/5xx), not for ordinary 404s.
     static let staticPrimaryBase = "https://lara-f2-profiles.pages.dev/v1"
     static let workerFallbackBase = "https://lara-f2.pages.dev/v1"
+    static let githubRawBase = "https://raw.githubusercontent.com/Ping-2o/ios-offsets-db/main/profiles/lara"
 
     private let session: URLSession
     private let fetchLock = NSLock()
@@ -260,7 +261,15 @@ final class RemoteProfileUpdater {
         if mode == "offline" {
             return ["http://127.0.0.1:9/v1/profile/\(m)/\(b).json"]
         }
-        return configuredBaseURLs().map { "\($0)/profile/\(m)/\(b).json" }
+        var urls = configuredBaseURLs().map { "\($0)/profile/\(m)/\(b).json" }
+        // Last-resort mirror: the unsigned-looking source filename is the same
+        // signed envelope published by ios-offsets-db (raw GitHub). It is only
+        // tried if both Cloudflare hosts are unreachable/not-found, and the
+        // Ed25519 verifier still has to accept it before it is cached.
+        let rawName = "\(machine.lowercased())-\(build.lowercased()).json"
+        let rawURL = "\(Self.githubRawBase)/\(encodedPathSegment(rawName))"
+        if !urls.contains(rawURL) { urls.append(rawURL) }
+        return urls
     }
 
     // MARK: - HTTP

@@ -18,7 +18,13 @@
 #import <stdio.h>
 #import <string.h>
 
+#define DRAG_ADDRESS_MASK 0x0000007fffffffffULL
+#define DRAG_PAGE_MASK 0x3fffULL
+#define DRAG_CODE_WORDS 16
+
 typedef struct {
+    const char *name;       // setter name found in lara
+    uint64_t entry, code;   // setter address and code after the thunk
     uint64_t g, revVar, revOnce;
     uint32_t valOff, revOff;
     bool gated, isFloat;
@@ -39,14 +45,17 @@ static uint64_t drag_strip_fp(void *p)
 
 static bool drag_find(drag_t *o)
 {
-    void *fp = dlsym(RTLD_DEFAULT, "_SetUIAnimationDragCoefficient");
+    const char *name = "_SetUIAnimationDragCoefficient";
+    void *fp = dlsym(RTLD_DEFAULT, name);
     if (!fp) {
         void *h = dlopen("/System/Library/PrivateFrameworks/UIKitCore.framework/UIKitCore", RTLD_LAZY);
-        if (h) fp = dlsym(h, "_SetUIAnimationDragCoefficient");
+        if (h) fp = dlsym(h, name);
         if (!fp) { ch_logf("[DRAG] _SetUIAnimationDragCoefficient not found\n"); return false; }
     }
 
     uint64_t pc = drag_strip_fp(fp);
+    o->name = name;
+    o->entry = pc;
     const uint32_t *c = (const uint32_t *)pc;
 
     // Follow a single B/BL thunk if present.
@@ -57,6 +66,8 @@ static bool drag_find(drag_t *o)
             break;
         }
     }
+
+    o->code = pc;
 
     uint64_t pg[32] = {0}, pv[32] = {0}, g = 0, rV = 0, rO = 0;
     uint32_t vOff = 0, rOff = 0;
@@ -109,12 +120,49 @@ static bool drag_find(drag_t *o)
     return true;
 }
 
+// On A20 devices SpringBoard maps system frameworks at a different slide
+// from lara. Ask SpringBoard where its setter is, check that the same code is
+// there, then move all addresses by the same distance.
+static bool drag_move_to_springboard(drag_t *d)
+{
+    if (!d || !d->name) return false;
+    uint64_t name = r_alloc_str(d->name);
+    if (!name) return false;
+    uint64_t entry = r_dlsym_call(R_TIMEOUT, "dlsym", (uint64_t)-2, name, 0, 0, 0, 0, 0, 0);
+    bool found = r_last_call_ok() && entry;
+    r_free(name);
+    if (!found) {
+        ch_logf("[DRAG] %s not found in SpringBoard\n", d->name);
+        return false;
+    }
+
+    uint64_t distance = (entry & DRAG_ADDRESS_MASK) - (d->entry & DRAG_ADDRESS_MASK);
+    uint32_t code[DRAG_CODE_WORDS] = {0};
+    bool same = distance == 0 ||
+                ((distance & DRAG_PAGE_MASK) == 0 &&
+                 ch_remote_read(d->code + distance, code, sizeof(code)) &&
+                 memcmp(code, (const void *)d->code, sizeof(code)) == 0);
+    ch_logf("[DRAG] %s in SpringBoard 0x%llx distance 0x%llx same code=%d\n", d->name,
+            (unsigned long long)(entry & DRAG_ADDRESS_MASK),
+            (unsigned long long)distance, same ? 1 : 0);
+    if (!same) return false;
+
+    d->g += distance;
+    if (d->revVar) d->revVar += distance;
+    if (d->revOnce) d->revOnce += distance;
+    return true;
+}
+
 bool ch_drag_coefficient_apply(double coefficient)
 {
     ch_journal_begin(CHTweakDragCoefficient);
-    drag_t d;
+    drag_t d = {0};
     if (!drag_find(&d)) {
         ch_logf("[DRAG] find failed\n");
+        return false;
+    }
+    if (!drag_move_to_springboard(&d)) {
+        ch_logf("[DRAG] SpringBoard's drag coefficient could not be located; nothing was changed\n");
         return false;
     }
 

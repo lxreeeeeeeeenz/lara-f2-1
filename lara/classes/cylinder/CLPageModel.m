@@ -326,6 +326,42 @@ static void CLEntryAttach(CLEntry *entry, CLPageContext *context,
     return self;
 }
 
+- (instancetype)initWithPageWidth:(double)width
+                           height:(double)height
+                          columns:(NSUInteger)columns
+                             rows:(NSUInteger)rows
+                        iconCount:(NSUInteger)iconCount
+                         geometry:(const double *)geometry
+                             grid:(const int *)grid
+{
+    if ((self = [super init])) {
+        _pageWidth = width > 1 ? width : 390.0;
+        _pageHeight = height > 1 ? height : 844.0;
+        _maximumColumnCount = columns > 0 ? columns : 4;
+        _maximumRowCount = rows > 0 ? rows : 6;
+        _maximumIconCount = _maximumColumnCount * _maximumRowCount;
+        if (_maximumIconCount < 1) _maximumIconCount = 1;
+
+        _count = geometry ? iconCount : 0;
+        _entries = calloc(_count ? _count : 1, sizeof(CLEntry));
+        if (!_entries) abort();
+
+        CLEntryAttach(&_page, self,
+                      CGPointMake(_pageWidth / 2.0, _pageHeight / 2.0),
+                      CGSizeMake(_pageWidth, _pageHeight),
+                      YES, 0, 0);
+
+        for (NSUInteger i = 0; i < _count; i++) {
+            const double *g = geometry + i * 4;
+            NSInteger row = grid ? grid[i * 2] : (NSInteger)(i / _maximumColumnCount);
+            NSInteger col = grid ? grid[i * 2 + 1] : (NSInteger)(i % _maximumColumnCount);
+            CLEntryAttach(&_entries[i], self, CGPointMake(g[0], g[1]),
+                          CGSizeMake(g[2], g[3]), NO, row, col);
+        }
+    }
+    return self;
+}
+
 - (void)dealloc
 {
     free(_entries);

@@ -42,7 +42,7 @@ struct SupervisionView: View {
                 if !stateText.isEmpty {
                     Text(stateText).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
@@ -66,11 +66,11 @@ struct SupervisionView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(footer: Text(L("Only changes the IsSupervised flag and OrganizationName in CloudConfigurationDetails.plist. A device supervised by a real organization is left alone. Reopen Settings to see the result."))) {
                 EmptyView()
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }

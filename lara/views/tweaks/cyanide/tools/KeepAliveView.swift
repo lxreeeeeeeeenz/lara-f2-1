@@ -33,7 +33,7 @@ struct KeepAliveView: View {
                 HeaderLabel(text: "Keep Alive", icon: "waveform.badge.mic")
             } footer: {
                 Text("Plays a silent audio loop with playback + mixWithOthers and revives it after interruptions, route changes, and mediaservices resets. lara's simpler Keep Alive toggle in Settings remains independent; avoid enabling both at once.")
-            }
+            }.laraCardRow()
 
             if laraKeepAlive {
                 Section {
@@ -42,7 +42,7 @@ struct KeepAliveView: View {
                         .foregroundColor(.orange)
                 } header: {
                     HeaderLabel(text: "Notice", icon: "exclamationmark.triangle")
-                }
+                }.laraCardRow()
             }
         }
         .navigationTitle("Keep Alive")

@@ -34,8 +34,8 @@ struct KillAllAppsView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
-            Section(footer: Text(L("Uses SpringBoard's own application controller to ask each user app to exit, skipping lara, SpringBoard and system UI services. No static addresses are used."))) { EmptyView() }
+            }.laraCardRow()
+            Section(footer: Text(L("Uses SpringBoard's own application controller to ask each user app to exit, skipping lara, SpringBoard and system UI services. No static addresses are used."))) { EmptyView() }.laraCardRow()
             CyanideStatusLogBox()
         }
         .navigationTitle("Kill All Apps")

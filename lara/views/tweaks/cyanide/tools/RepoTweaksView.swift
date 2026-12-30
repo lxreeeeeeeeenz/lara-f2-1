@@ -46,7 +46,7 @@ struct RepoTweaksView: View {
                 } else {
                     Text("Sources are HTTPS JSON feeds. Scripts run in JavaScriptCore with RemoteCall access; only add sources you trust.")
                 }
-            }
+            }.laraCardRow()
 
             Section {
                 Button {
@@ -60,13 +60,13 @@ struct RepoTweaksView: View {
                 NavigationLink("Set Up a Repo", destination: JSTweakDocsView(mode: .repo))
             } header: {
                 HeaderLabel(text: "Developer", icon: "hammer")
-            }
+            }.laraCardRow()
 
             if store.sources.isEmpty {
                 Section {
                     Text("No repository sources are configured.")
                         .foregroundColor(.secondary)
-                }
+                }.laraCardRow()
             } else {
                 ForEach(store.sources) { source in
                     Section {
@@ -94,7 +94,7 @@ struct RepoTweaksView: View {
                             .font(.caption2)
                             .foregroundColor(.secondary)
                             .textSelection(.enabled)
-                    }
+                    }.laraCardRow()
                 }
             }
         }
@@ -222,7 +222,7 @@ struct RepoTweakDetailView: View {
                     }
                 } header: {
                     HeaderLabel(text: "Package", icon: "shippingbox")
-                }
+                }.laraCardRow()
 
                 if !mgr.rcready {
                     Section {
@@ -230,7 +230,7 @@ struct RepoTweakDetailView: View {
                             .foregroundColor(.secondary)
                     } header: {
                         HeaderLabel(text: "RemoteCall", icon: "syringe")
-                    }
+                    }.laraCardRow()
                 }
 
                 if !params.isEmpty {
@@ -246,7 +246,7 @@ struct RepoTweakDetailView: View {
                         }
                     } header: {
                         HeaderLabel(text: "Parameters", icon: "slider.horizontal.3")
-                    }
+                    }.laraCardRow()
                 }
 
                 Section {
@@ -308,12 +308,12 @@ struct RepoTweakDetailView: View {
                     if !mgr.rcready {
                         Text("JavaScript tweaks need an open SpringBoard RemoteCall session.")
                     }
-                }
+                }.laraCardRow()
             } else {
                 Section {
                     Text("This tweak is no longer listed by its source.")
                         .foregroundColor(.secondary)
-                }
+                }.laraCardRow()
             }
         }
         .navigationTitle("Repo Tweak")

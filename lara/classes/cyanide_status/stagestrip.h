@@ -22,6 +22,7 @@
 #define stagestrip_h
 
 #import <stdbool.h>
+#include <stdint.h>
 
 bool stagestrip_apply(int maxSlots);
 bool stagestrip_apply_in_session(int maxSlots);
@@ -32,5 +33,8 @@ void stagestrip_start_control_loop(void);
 bool stagestrip_stop_control_loop(void);
 bool stagestrip_control_loop_running(void);
 void stagestrip_forget_remote_state(void);
+bool stagestrip_pullover_open(const char *bid, uint64_t parentView,
+                              double x, double y, double w, double h);
+void stagestrip_pullover_close(void);
 
 #endif

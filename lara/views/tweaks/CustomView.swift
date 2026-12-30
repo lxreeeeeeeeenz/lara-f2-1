@@ -45,12 +45,12 @@ struct CustomView: View {
                 Text("Custom Path Overwrite")
             } footer: {
                 Text("This will overwrite the target file with the contents of the selected source file. Target size must be >= source size.")
-            }
+            }.laraCardRow()
 
             Section {
                 Text(globallogger.logs.last ?? "No logs yet")
                     .font(.system(size: 13, design: .monospaced))
-            }
+            }.laraCardRow()
         }
         .navigationTitle("Custom Overwrite")
         .fileImporter(

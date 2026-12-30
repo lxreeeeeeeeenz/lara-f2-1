@@ -2,7 +2,7 @@
 //  Localization.swift
 //  lara
 //
-//  Localization helpers for lara-f2 (English default, zh-Hans / zh-Hant).
+//  Localization helpers for Better lara-f2 (English default, ru / zh-Hans / zh-Hant).
 //  UI literals are localized by standard iOS Localizable.strings lookup;
 //  strings passed through helpers (alerts, headers, status callbacks) use L().
 //
@@ -25,6 +25,7 @@ func LF(_ key: String, _ args: CVarArg...) -> String {
 enum AppLanguage: String, CaseIterable, Identifiable {
     case system = "system"
     case english = "en"
+    case russian = "ru"
     case simplifiedChinese = "zh-Hans"
     case traditionalChinese = "zh-Hant"
 
@@ -34,6 +35,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         switch self {
         case .system: return L("System Default")
         case .english: return "English"
+        case .russian: return "Русский (Russian)"
         case .simplifiedChinese: return "简体中文 (Simplified Chinese)"
         case .traditionalChinese: return "繁體中文 (Traditional Chinese)"
         }

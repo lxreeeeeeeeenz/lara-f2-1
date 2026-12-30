@@ -46,7 +46,7 @@ struct CyanideAppPickerView: View {
                     Text(L(footer))
                         .font(.footnote)
                         .foregroundColor(.secondary)
-                }
+                }.laraCardRow()
             }
             if loading {
                 Section {
@@ -55,12 +55,12 @@ struct CyanideAppPickerView: View {
                         Spacer()
                         ProgressView()
                     }
-                }
+                }.laraCardRow()
             } else if filtered.isEmpty {
                 Section {
                     Text(L(query.isEmpty ? "No apps found." : "No matches."))
                         .foregroundColor(.secondary)
-                }
+                }.laraCardRow()
             } else {
                 Section {
                     ForEach(filtered) { app in
@@ -95,7 +95,7 @@ struct CyanideAppPickerView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                }
+                }.laraCardRow()
             }
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
@@ -164,7 +164,7 @@ struct AppPickerDemoView: View {
                 }
             } header: {
                 HeaderLabel(text: "Picker", icon: "app.badge")
-            }
+            }.laraCardRow()
             Section {
                 if selected.isEmpty {
                     Text("No apps selected.")
@@ -177,7 +177,7 @@ struct AppPickerDemoView: View {
                 }
             } header: {
                 HeaderLabel(text: "Selected", icon: "checkmark.circle")
-            }
+            }.laraCardRow()
         }
         .navigationTitle("App Picker")
     }

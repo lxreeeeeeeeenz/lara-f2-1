@@ -18,6 +18,7 @@
 #import <string.h>
 #import <unistd.h>
 #import <math.h>
+#import <sys/sysctl.h>
 
 // Two SpringBoard shapes ship in this binary:
 //   iOS 18  — the upstream kolbicz path: SBIconController.iconManager
@@ -44,13 +45,12 @@ static int ds_layout_ios_major(void)
     return cached;
 }
 
-// Two ports now live in this file:
+// Three ports live in this file:
 //   < iOS 26 — upstream kolbicz config-mutation path
-//   ≥ iOS 26 — bypass the (now-immutable) layout configuration entirely.
-//     Walk live SBIconListView instances and adjust them directly: setFrame:
-//     for spacing, setIconImageInfo: on each SBIconView for scaling.
-//     setIconImageInfo: still exists on iOS 26's SBIconView, and
-//     SBIconListView.setFrame: is a regular UIView setter.
+//   ≥ iOS 26 — the same shared layout configurations, then a rebuild of the
+//     live pages (ds_layout26_apply_shared). New apps and pages follow it.
+//   ≥ iOS 26 fallback — adjust each live SBIconListView, when the shared
+//     configurations can't be reached. New pages come up at stock size.
 
 typedef struct {
     double top;
@@ -114,17 +114,13 @@ static void rc_force_manager_relayout(uint64_t mgr, uint64_t clsInv)
     }
 }
 
+static NSString * const kRCLayoutIconRadiusKey = @"ch_layout_icon_radius";
+
 static uint64_t rc_list_layout_provider(uint64_t ctrl, uint64_t mgr)
 {
-    // iOS 26+: SBIconController vends an "ambient" provider directly. The
-    // SBHIconManager's _listLayoutProvider ivar is nil-by-default.
-    // iOS 18: the provider lives on the icon manager (upstream path).
-    if (ds_layout_ios_major() >= 26) {
-        if (ctrl) {
-            uint64_t prov = r_msg(ctrl, r_sel("listLayoutProvider"), 0, 0, 0, 0);
-            if (prov) return prov;
-        }
-    }
+    // Never -[SBIconController listLayoutProvider]: on iOS 26+ that is the
+    // StandBy provider, not the Home Screen's.
+    (void)ctrl;
     if (!mgr) return 0;
     return r_msg(mgr, r_sel("listLayoutProvider"), 0, 0, 0, 0);
 }
@@ -194,9 +190,35 @@ static bool rc_info_equal(const RC_SBIconImageInfo *a, const RC_SBIconImageInfo 
            fabs(a->scale - b->scale) < 0.01 && fabs(a->cornerRadius - b->cornerRadius) < 0.01;
 }
 
-static bool rc_info_from_defaults(NSString *key, RC_SBIconImageInfo *out)
+static bool rc_read_stock_icon_info_from_folder(uint64_t provider, uint64_t excludeCfg, RC_SBIconImageInfo *out);
+
+static NSString *rc_sysctl_string(const char *name)
 {
-    NSArray *a = [[NSUserDefaults standardUserDefaults] arrayForKey:key];
+    size_t len = 0;
+    if (sysctlbyname(name, NULL, &len, NULL, 0) != 0 || len == 0 || len > 128) return @"unknown";
+    char buf[129] = {0};
+    if (sysctlbyname(name, buf, &len, NULL, 0) != 0 || buf[0] == '\0') return @"unknown";
+    return [NSString stringWithUTF8String:buf] ?: @"unknown";
+}
+
+static NSString * const kRCIconInfoBaselineV2Key = @"LayoutIconInfoBaselineV2";
+
+static NSString *rc_icon_info_record_key(NSString *location)
+{
+    static NSString *device = nil;
+    static NSString *build = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        device = rc_sysctl_string("hw.machine");
+        build = rc_sysctl_string("kern.osversion");
+    });
+    return [NSString stringWithFormat:@"%@|%@|%@", location ?: @"unknown", device, build];
+}
+
+static bool rc_info_from_array(id obj, RC_SBIconImageInfo *out)
+{
+    if (![obj isKindOfClass:[NSArray class]]) return false;
+    NSArray *a = (NSArray *)obj;
     if (a.count != 4) return false;
     for (id v in a) if (![v isKindOfClass:[NSNumber class]]) return false;
     *out = (RC_SBIconImageInfo){ [a[0] doubleValue], [a[1] doubleValue],
@@ -204,10 +226,44 @@ static bool rc_info_from_defaults(NSString *key, RC_SBIconImageInfo *out)
     return rc_info_plausible(out);
 }
 
-static void rc_info_to_defaults(NSString *key, const RC_SBIconImageInfo *i)
+static NSArray<NSNumber *> *rc_array_from_info(const RC_SBIconImageInfo *i)
 {
-    [[NSUserDefaults standardUserDefaults] setObject:@[ @(i->width), @(i->height), @(i->scale), @(i->cornerRadius) ]
-                                              forKey:key];
+    return @[ @(i->width), @(i->height), @(i->scale), @(i->cornerRadius) ];
+}
+
+static NSDictionary *rc_icon_info_load_v2(NSString *location)
+{
+    NSDictionary *all = [[NSUserDefaults standardUserDefaults] dictionaryForKey:kRCIconInfoBaselineV2Key];
+    id rec = all[rc_icon_info_record_key(location)];
+    if (![rec isKindOfClass:[NSDictionary class]]) return nil;
+    NSDictionary *d = (NSDictionary *)rec;
+    if (![d[@"version"] isKindOfClass:[NSNumber class]] || [d[@"version"] integerValue] != 2) return nil;
+    return d;
+}
+
+static void rc_icon_info_save_v2(NSString *location,
+                                 const RC_SBIconImageInfo *native, bool verified,
+                                 const RC_SBIconImageInfo *applied,
+                                 const RC_SBIconImageInfo *prev, bool havePrev)
+{
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    NSDictionary *existing = [d dictionaryForKey:kRCIconInfoBaselineV2Key];
+    NSMutableDictionary *all = existing ? [existing mutableCopy] : [NSMutableDictionary dictionary];
+    NSMutableDictionary *rec = [NSMutableDictionary dictionary];
+    rec[@"version"] = @2;
+    rec[@"location"] = location ?: @"unknown";
+    rec[@"device"] = rc_sysctl_string("hw.machine");
+    rec[@"build"] = rc_sysctl_string("kern.osversion");
+    rec[@"native"] = rc_array_from_info(native);
+    rec[@"verified"] = @(verified);
+    rec[@"applied"] = rc_array_from_info(applied);
+    if (havePrev && prev) rec[@"appliedPrev"] = rc_array_from_info(prev);
+    all[rc_icon_info_record_key(location)] = rec;
+    [d setObject:all forKey:kRCIconInfoBaselineV2Key];
+    // A crash/respring right after Apply must not lose the native baseline,
+    // otherwise the next run reads our already-scaled layout config as native
+    // and compounds the scale.
+    [d synchronize];
 }
 
 // The native geometry expected for this device class. Only used to recognize
@@ -236,22 +292,30 @@ static RC_SBIconImageInfo rc_expected_native_icon_info(void)
     return g_rc_expected_native;
 }
 
-// The scaled icon info for `cfg` (where = "Home" or "Dock").
-static RC_SBIconImageInfo rc_scaled_icon_info(uint64_t cfg, double scale, NSString *where, const char *tag)
+// The scaled icon info for `cfg` keyed by (location, device, build) using the
+// versioned v2 baseline record so old contaminated unversioned defaults never
+// defeat the stock Folder fallback or compound icon scaling.
+static RC_SBIconImageInfo rc_scaled_icon_info_for_location(uint64_t provider, uint64_t cfg,
+                                                           const char *location, double scale,
+                                                           NSString *where, const char *tag,
+                                                           const RC_SBIconImageInfo *cacheInfo,
+                                                           bool haveCacheInfo)
 {
-    NSString *nativeKey = [@"LayoutIconInfoNative" stringByAppendingString:where];
-    NSString *appliedKey = [@"LayoutIconInfoApplied" stringByAppendingString:where];
-    // The value before that too: a run whose setter never reached SpringBoard
-    // still recorded its value, so the config may hold the previous one.
-    NSString *prevKey = [@"LayoutIconInfoAppliedPrev" stringByAppendingString:where];
-    RC_SBIconImageInfo cur = {0}, native = {0}, applied = {0}, prev = {0};
+    NSString *locKey = (location && location[0]) ? [NSString stringWithUTF8String:location] : where;
+    NSDictionary *rec = rc_icon_info_load_v2(locKey);
+    RC_SBIconImageInfo cur = {0}, native = {0}, applied = {0}, prev = {0}, savedNative = {0};
     RC_SBIconImageInfo expected = rc_expected_native_icon_info();
     bool curOK = cfg && r_responds(cfg, "iconImageInfo") &&
                  r_msg2_main_struct_ret(cfg, "iconImageInfo", &cur, sizeof(cur),
                                         NULL, 0, NULL, 0, NULL, 0, NULL, 0) &&
                  rc_info_plausible(&cur);
-    bool haveApplied = rc_info_from_defaults(appliedKey, &applied);
-    bool havePrev = rc_info_from_defaults(prevKey, &prev);
+    bool haveSavedNative = rec && rc_info_from_array(rec[@"native"], &savedNative);
+    bool savedVerified = haveSavedNative && [rec[@"verified"] boolValue];
+    bool haveApplied = rec && rc_info_from_array(rec[@"applied"], &applied);
+    bool havePrev = rec && rc_info_from_array(rec[@"appliedPrev"], &prev);
+    bool matchesOurs = curOK &&
+                       ((haveApplied && rc_info_equal(&cur, &applied)) ||
+                        (havePrev && rc_info_equal(&cur, &prev)));
     // lara 1.9.0 and earlier always applied a 60 pt @2x base with a
     // 13.5 radius ratio, recording nothing. Compare against THIS device's
     // expected native width: an iPad's native 76 pt @2x must not be mistaken
@@ -260,36 +324,89 @@ static RC_SBIconImageInfo rc_scaled_icon_info(uint64_t cfg, double scale, NSStri
                          fabs(cur.height - cur.width) < 0.01 &&
                          fabs(cur.width - expected.width) > 0.01 &&
                          fabs(cur.cornerRadius - cur.width * (13.5 / 60.0)) < 0.05;
+
+    RC_SBIconImageInfo stock = {0};
+    bool haveFolderStock = false;
+    bool curContaminated = curOK && fabs(cur.width - expected.width) > 0.5;
+    if (!savedVerified || curContaminated || fabs(savedNative.width - expected.width) > 0.5) {
+        haveFolderStock = rc_read_stock_icon_info_from_folder(provider, cfg, &stock);
+        if (curContaminated) {
+            ch_logf("[%s] %s stock probe: cur=%.1fx%.1f@%.0fx folder=%s(%.1fx%.1f@%.0fx) cache=%s(%.1fx%.1f@%.0fx) expected=%.1fx%.1f@%.0fx\n",
+                    tag, locKey.UTF8String,
+                    cur.width, cur.height, cur.scale,
+                    haveFolderStock ? "ok" : "unavailable", stock.width, stock.height, stock.scale,
+                    haveCacheInfo ? "ok" : "unavailable",
+                    haveCacheInfo ? cacheInfo->width : 0.0,
+                    haveCacheInfo ? cacheInfo->height : 0.0,
+                    haveCacheInfo ? cacheInfo->scale : 0.0,
+                    expected.width, expected.height, expected.scale);
+        }
+    }
+
+    bool verified = false;
     const char *source;
-    if (curOK && ((haveApplied && rc_info_equal(&cur, &applied)) || (havePrev && rc_info_equal(&cur, &prev))) &&
-        rc_info_from_defaults(nativeKey, &native)) {
-        source = "remembered";               // the config still holds one of our values
+    if (savedVerified && (!haveFolderStock || rc_info_equal(&savedNative, &stock) ||
+                          fabs(savedNative.width - expected.width) <= 1.0)) {
+        native = savedNative;
+        verified = true;
+        source = "verified baseline v2";
+    } else if (haveFolderStock && (!curOK || !rc_info_equal(&stock, &cur))) {
+        native = stock;
+        verified = true;
+        source = "stock folder config";
+    } else if (haveCacheInfo && curContaminated && !rc_info_equal(cacheInfo, &cur) &&
+               fabs(cacheInfo->width - expected.width) <= 2.0) {
+        native = *cacheInfo;
+        verified = (fabs(cacheInfo->width - expected.width) <= 0.5 &&
+                    fabs(cacheInfo->scale - expected.scale) < 0.01);
+        source = "icon cache stock fallback";
+    } else if (matchesOurs && haveSavedNative &&
+               (!curContaminated || fabs(savedNative.width - expected.width) <= 1.0)) {
+        native = savedNative;
+        verified = savedVerified;
+        source = "remembered v2";
     } else if (legacyApplied) {
-        // Same base 1.9.0 used, kept until a respring shows the real one.
-        if (!rc_info_from_defaults(nativeKey, &native)) native = expected;
-        rc_info_to_defaults(nativeKey, &native);
-        source = "remembered (config holds an older lara size; respring to re-read)";
+        native = haveSavedNative ? savedNative : expected;
+        verified = false;
+        source = "expected (config holds an older lara size; respring to re-read)";
     } else if (curOK) {
         native = cur;
-        rc_info_to_defaults(nativeKey, &native);
+        verified = (fabs(cur.width - expected.width) <= 1.0 &&
+                    fabs(cur.scale - expected.scale) < 0.01);
         source = "layout config";
-    } else if (rc_info_from_defaults(nativeKey, &native)) {
-        source = "remembered (config unreadable)";
+    } else if (haveSavedNative) {
+        native = savedNative;
+        verified = savedVerified;
+        source = "remembered v2 (config unreadable)";
     } else {
         native = expected;
+        verified = false;
         source = "fallback";
     }
+
     RC_SBIconImageInfo info = {
         .width        = native.width * scale,
         .height       = native.height * scale,
         .scale        = native.scale,
         .cornerRadius = native.cornerRadius * scale,
     };
-    if (haveApplied && !rc_info_equal(&applied, &info)) rc_info_to_defaults(prevKey, &applied);
-    rc_info_to_defaults(appliedKey, &info);
-    ch_logf("[%s] native icon %.1fx%.1f@%.0fx r=%.1f (%s) -> %.1fx%.1f r=%.1f\n", tag,
+    id customRadiusObj = [[NSUserDefaults standardUserDefaults] objectForKey:kRCLayoutIconRadiusKey];
+    if ([customRadiusObj isKindOfClass:[NSNumber class]]) {
+        double customRadius = [(NSNumber *)customRadiusObj doubleValue];
+        if (customRadius >= 0.0) {
+            double scaledRadius = customRadius * info.width / 60.0;
+            double maxRadius = info.width * 0.5;
+            if (scaledRadius > maxRadius) scaledRadius = maxRadius;
+            info.cornerRadius = scaledRadius;
+        }
+    }
+    bool updatePrev = haveApplied && !rc_info_equal(&applied, &info);
+    rc_icon_info_save_v2(locKey, &native, verified, &info,
+                         updatePrev ? &applied : (havePrev ? &prev : NULL),
+                         updatePrev || havePrev);
+    ch_logf("[%s] native icon %.1fx%.1f@%.0fx r=%.1f (%s, verified=%d) -> %.1fx%.1f r=%.1f\n", tag,
            native.width, native.height, native.scale, native.cornerRadius, source,
-           info.width, info.height, info.cornerRadius);
+           verified ? 1 : 0, info.width, info.height, info.cornerRadius);
     return info;
 }
 
@@ -624,7 +741,9 @@ bool ch_layout_home_scale_in_session(double scale)
     uint64_t clsInv = r_class("NSInvocation");
     if (!clsInv) return false;
 
-    RC_SBIconImageInfo info = rc_scaled_icon_info(cfg, scale, @"Home", "HSSCALE");
+    RC_SBIconImageInfo info = rc_scaled_icon_info_for_location(
+        rc_list_layout_provider(ctrl, mgr), cfg, "SBIconLocationRoot",
+        scale, @"Home", "HSSCALE", NULL, false);
 
     // Set the size on the root layout config (async, for persistence + future
     // relayouts), then eagerly resize the live icon views so the change shows
@@ -706,7 +825,9 @@ bool ch_layout_dock_scale_in_session(double scale)
     uint64_t clsInv = r_class("NSInvocation");
     if (!clsInv) return false;
 
-    RC_SBIconImageInfo info = rc_scaled_icon_info(dockCfg, scale, @"Dock", "DOCKSCALE");
+    RC_SBIconImageInfo info = rc_scaled_icon_info_for_location(
+        rc_list_layout_provider(ctrl, mgr), dockCfg, "SBIconLocationDock",
+        scale, @"Dock", "DOCKSCALE", NULL, false);
 
     // Set the dock's icon size on its layout config (async), then eagerly resize
     // the live dock icon views so it shows during the run.
@@ -817,16 +938,392 @@ static CHLayout26Transform ds_layout26_transform_for_edges(double width,
     return result;
 }
 
+// iOS 27: SBIconListView has live setters for both things the sliders ask for,
+// so no page transform is needed. The transform below squashes the icons
+// whenever the horizontal and vertical padding ratios differ (checked against
+// SpringBoardHome in 27.0.1, 24A446):
+//   setAdditionalLayoutInsets:  added to the stock insets; the grid is laid
+//                               out again inside what is left.
+//   setIconContentScale:        one factor for both axes, and the icon spacing
+//                               is recomputed for the scaled size.
+// Neither touches the icon image caches.
+//
+// A list view turns scaling on for its icon views only when its layout metrics
+// answer YES to -adjustedIconContentScaleToFit, i.e. when SpringBoard shrank
+// the grid itself. Otherwise the spacing would change and the icons would stay
+// full size. Only the two SBIconListView layout paths read that flag, so force
+// it to YES; this also covers icon views created or recycled later. It stays
+// in place until a respring: at scale 1.0 it has no visible effect.
+static bool ds_layout27_force_icon_scaling(void)
+{
+    uint64_t cls      = r_class("SBIconListViewLayoutMetrics");
+    uint64_t sel      = r_sel("adjustedIconContentScaleToFit");
+    uint64_t proxy    = r_class("NSProxy");
+    uint64_t object   = r_class("NSObject");
+    uint64_t selProxy = r_sel("isProxy");   // NSProxy answers YES, NSObject NO
+    if (!r_is_objc_ptr(cls) || !sel || !r_is_objc_ptr(proxy) ||
+        !r_is_objc_ptr(object) || !selProxy) {
+        ch_logf("[LAYOUT27] icon scaling hook: class/selector unavailable\n");
+        return false;
+    }
+    uint64_t method   = r_dlsym_call(R_TIMEOUT, "class_getInstanceMethod", cls, sel, 0, 0, 0, 0, 0, 0);
+    uint64_t yesM     = r_dlsym_call(R_TIMEOUT, "class_getInstanceMethod", proxy, selProxy, 0, 0, 0, 0, 0, 0);
+    uint64_t noM      = r_dlsym_call(R_TIMEOUT, "class_getInstanceMethod", object, selProxy, 0, 0, 0, 0, 0, 0);
+    uint64_t yesIMP   = yesM ? r_dlsym_call(R_TIMEOUT, "method_getImplementation", yesM, 0, 0, 0, 0, 0, 0, 0) : 0;
+    uint64_t noIMP    = noM ? r_dlsym_call(R_TIMEOUT, "method_getImplementation", noM, 0, 0, 0, 0, 0, 0, 0) : 0;
+    if (!method || !yesIMP || yesIMP == noIMP) {
+        ch_logf("[LAYOUT27] icon scaling hook unavailable (method=0x%llx yesIMP=0x%llx)\n", method, yesIMP);
+        return false;
+    }
+    // Never rewrite a live method table that already holds our IMP.
+    if (r_dlsym_call(R_TIMEOUT, "method_getImplementation", method, 0, 0, 0, 0, 0, 0, 0) == yesIMP) return true;
+    uint64_t oldIMP = r_dlsym_call(R_TIMEOUT, "method_setImplementation", method, yesIMP, 0, 0, 0, 0, 0, 0);
+    ch_logf("[LAYOUT27] icon scaling hook installed oldIMP=0x%llx\n", oldIMP);
+    return oldIMP != 0;
+}
+
+static bool ds_layout27_apply_list_view(uint64_t lv, const char *what,
+                                        const RC_UIEdgeInsets *extra, double iconScale)
+{
+    if (!r_responds(lv, "setAdditionalLayoutInsets:") ||
+        !r_responds(lv, "setIconContentScale:") ||
+        !r_responds(lv, "layoutIconsNow")) {
+        ch_logf("[LAYOUT27]   %s: list view setters missing; left unchanged\n", what);
+        return false;
+    }
+    // Drop a transform left by an earlier build in this SpringBoard session.
+    double identity[6] = { 1.0, 0.0, 0.0, 1.0, 0.0, 0.0 };
+    r_msg2_main_raw(lv, "setTransform:", identity, sizeof(identity), NULL, 0, NULL, 0, NULL, 0);
+    bool ok = r_last_main_ok();
+    r_msg2_main_raw(lv, "setAdditionalLayoutInsets:", extra, sizeof(*extra), NULL, 0, NULL, 0, NULL, 0);
+    ok = r_last_main_ok() && ok;
+    r_msg2_main_raw(lv, "setIconContentScale:", &iconScale, sizeof(iconScale), NULL, 0, NULL, 0, NULL, 0);
+    ok = r_last_main_ok() && ok;
+    r_msg2_main(lv, "layoutIconsNow", 0, 0, 0, 0);
+    ok = r_last_main_ok() && ok;
+
+    RC_UIEdgeInsets gotInsets = {0};
+    double gotScale = 0.0;
+    double spacing[2] = { 0.0, 0.0 };
+    ok = r_msg2_main_struct_ret(lv, "additionalLayoutInsets", &gotInsets, sizeof(gotInsets),
+                                NULL, 0, NULL, 0, NULL, 0, NULL, 0) && ok;
+    ok = r_msg2_main_struct_ret(lv, "iconContentScale", &gotScale, sizeof(gotScale),
+                                NULL, 0, NULL, 0, NULL, 0, NULL, 0) && ok;
+    ok = ok && fabs(gotScale - iconScale) < 0.001 &&
+         fabs(gotInsets.top - extra->top) < 0.01 && fabs(gotInsets.left - extra->left) < 0.01 &&
+         fabs(gotInsets.bottom - extra->bottom) < 0.01 && fabs(gotInsets.right - extra->right) < 0.01;
+    bool haveSpacing = r_responds(lv, "effectiveIconSpacing") &&
+        r_msg2_main_struct_ret(lv, "effectiveIconSpacing", spacing, sizeof(spacing),
+                               NULL, 0, NULL, 0, NULL, 0, NULL, 0);
+    ch_logf("[LAYOUT27]   %s insets=T%.1f/L%.1f/B%.1f/R%.1f iconScale=%.3f spacing=%.1fx%.1f%s%s\n",
+           what, gotInsets.top, gotInsets.left, gotInsets.bottom, gotInsets.right, gotScale,
+           spacing[0], spacing[1],
+           haveSpacing && (spacing[0] < 0.0 || spacing[1] < 0.0)
+               ? " (icons overlap: lower the padding or the icon scale)" : "",
+           ok ? "" : " (NOT verified)");
+    return ok;
+}
+
+// ---- iOS 26+: shared layout configurations ----
+//
+// Every Home Screen page takes its icon size and insets from the layout
+// configuration of its icon location, so changing that also covers apps and
+// pages added later, until SpringBoard restarts. Checked on a live iOS 26.3
+// Home Screen; iOS 27 has the same classes and setters.
+//
+// Pages with widgets can use a location of their own, with its own
+// configuration: both have to change or those pages fall back to stock.
+
+static bool rc_insets_equal(const RC_UIEdgeInsets *a, const RC_UIEdgeInsets *b)
+{
+    return fabs(a->top - b->top) < 0.01 && fabs(a->left - b->left) < 0.01 &&
+           fabs(a->bottom - b->bottom) < 0.01 && fabs(a->right - b->right) < 0.01;
+}
+
+static bool rc_insets_from_defaults(NSString *key, RC_UIEdgeInsets *out)
+{
+    NSArray *a = [[NSUserDefaults standardUserDefaults] arrayForKey:key];
+    if (a.count != 4) return false;
+    for (id v in a) if (![v isKindOfClass:[NSNumber class]]) return false;
+    *out = (RC_UIEdgeInsets){ [a[0] doubleValue], [a[1] doubleValue],
+                              [a[2] doubleValue], [a[3] doubleValue] };
+    return true;
+}
+
+static void rc_insets_to_defaults(NSString *key, const RC_UIEdgeInsets *i)
+{
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    [d setObject:@[ @(i->top), @(i->left), @(i->bottom), @(i->right) ] forKey:key];
+    [d synchronize];
+}
+
+static bool rc_read_insets(uint64_t cfg, RC_UIEdgeInsets *out)
+{
+    return r_msg2_main_struct_ret(cfg, "portraitLayoutInsets", out, sizeof(*out),
+                                  NULL, 0, NULL, 0, NULL, 0, NULL, 0);
+}
+
+static bool rc_read_icon_info(uint64_t cfg, RC_SBIconImageInfo *out)
+{
+    return r_msg2_main_struct_ret(cfg, "iconImageInfo", out, sizeof(*out),
+                                  NULL, 0, NULL, 0, NULL, 0, NULL, 0) &&
+           rc_info_plausible(out);
+}
+
+// Read the stock icon geometry from the Folder icon location on the main
+// thread. Rejects a shared config object (same pointer as excludeCfg) so we
+// never mistake an already-scaled Home/Dock config for stock.
+static bool rc_read_stock_icon_info_from_folder(uint64_t provider, uint64_t excludeCfg, RC_SBIconImageInfo *out)
+{
+    if (!out) return false;
+    if (!r_is_objc_ptr(provider)) {
+        uint64_t ctrlCls = r_class("SBIconController");
+        uint64_t ctrl = r_is_objc_ptr(ctrlCls) ? r_msg2(ctrlCls, "sharedInstance", 0, 0, 0, 0) : 0;
+        uint64_t mgr = r_is_objc_ptr(ctrl) ? r_msg2(ctrl, "iconManager", 0, 0, 0, 0) : 0;
+        provider = r_is_objc_ptr(mgr) ? r_msg2(mgr, "listLayoutProvider", 0, 0, 0, 0) : 0;
+    }
+    if (!r_is_objc_ptr(provider) || !r_responds(provider, "layoutForIconLocation:")) return false;
+    uint64_t loc = r_cfstr("SBIconLocationFolder");
+    if (!loc) return false;
+    uint64_t layout = r_msg2_main(provider, "layoutForIconLocation:", loc, 0, 0, 0);
+    r_release(loc);
+    if (!r_last_main_ok() || !r_is_objc_ptr(layout) || !r_responds(layout, "layoutConfiguration")) return false;
+    uint64_t cfg = r_msg2_main(layout, "layoutConfiguration", 0, 0, 0, 0);
+    if (!r_last_main_ok() || !r_is_objc_ptr(cfg)) return false;
+    if (excludeCfg && cfg == excludeCfg) return false;
+    return rc_read_icon_info(cfg, out);
+}
+
+// Stock insets + extra. As for the icon size, the stock value is remembered
+// next to the one we set, so a second run doesn't add the padding twice.
+static RC_UIEdgeInsets rc_padded_insets(const RC_UIEdgeInsets *cur, const RC_UIEdgeInsets *extra,
+                                        NSString *where)
+{
+    NSString *nativeKey = [@"LayoutInsetsNative" stringByAppendingString:where];
+    NSString *appliedKey = [@"LayoutInsetsApplied" stringByAppendingString:where];
+    NSString *prevKey = [@"LayoutInsetsAppliedPrev" stringByAppendingString:where];
+    RC_UIEdgeInsets native = {0}, applied = {0}, prev = {0};
+    bool haveApplied = rc_insets_from_defaults(appliedKey, &applied);
+    bool havePrev = rc_insets_from_defaults(prevKey, &prev);
+    bool ours = (haveApplied && rc_insets_equal(cur, &applied)) ||
+                (havePrev && rc_insets_equal(cur, &prev));
+    if (!ours || !rc_insets_from_defaults(nativeKey, &native)) {
+        native = *cur;
+        rc_insets_to_defaults(nativeKey, &native);
+    }
+    RC_UIEdgeInsets out = {
+        .top    = native.top + extra->top,
+        .left   = native.left + extra->left,
+        .bottom = native.bottom + extra->bottom,
+        .right  = native.right + extra->right,
+    };
+    if (haveApplied && !rc_insets_equal(&applied, &out)) rc_insets_to_defaults(prevKey, &applied);
+    rc_insets_to_defaults(appliedKey, &out);
+    return out;
+}
+
+static uint64_t rc_layout_config_for_location(uint64_t provider, const char *location)
+{
+    uint64_t loc = r_cfstr(location);
+    if (!loc) return 0;
+    uint64_t layout = r_msg2_main(provider, "layoutForIconLocation:", loc, 0, 0, 0);
+    r_release(loc);
+    if (!r_last_main_ok() || !r_responds(layout, "layoutConfiguration")) return 0;
+    uint64_t cfg = r_msg2_main(layout, "layoutConfiguration", 0, 0, 0, 0);
+    return r_last_main_ok() && r_responds(cfg, "setIconImageInfo:") &&
+           r_responds(cfg, "setPortraitLayoutInsets:") ? cfg : 0;
+}
+
+// Drop the per-page adjustments of the fallback path (or of an older Cyanide
+// in the same SpringBoard session), so they don't add to the shared ones.
+static bool ds_layout26_clear_page_overrides(uint64_t lv)
+{
+    double identity[6] = { 1.0, 0.0, 0.0, 1.0, 0.0, 0.0 };
+    r_msg2_main_raw(lv, "setTransform:", identity, sizeof(identity), NULL, 0, NULL, 0, NULL, 0);
+    bool ok = r_last_main_ok();
+    if (ds_layout_ios_major() < 27) return ok;   // only the iOS 27 fallback sets these
+    RC_UIEdgeInsets none = {0};
+    double one = 1.0;
+    r_msg2_main_raw(lv, "setAdditionalLayoutInsets:", &none, sizeof(none), NULL, 0, NULL, 0, NULL, 0);
+    ok = r_last_main_ok() && ok;
+    r_msg2_main_raw(lv, "setIconContentScale:", &one, sizeof(one), NULL, 0, NULL, 0, NULL, 0);
+    return r_last_main_ok() && ok;
+}
+
+// SpringBoard looks icon images up by their exact size, and preloads them for
+// the size its icon image cache was created with. After a resize that cache is
+// still the old size, so nothing is ready and icons are drawn while swiping.
+// Do what -[SBHIconManager setListLayoutProvider:animated:] does when the size
+// changes: drop the cache, let the getter build one from the current layout,
+// and hand it to the root folder. Best effort: icons still load without it.
+// Returns true when a new cache is in place and should be preloaded.
+static bool ds_layout26_renew_icon_cache(uint64_t mgr, const RC_SBIconImageInfo *want)
+{
+    if (!r_responds(mgr, "iconImageCache") || !r_responds(mgr, "_precacheDataForRootIcons") ||
+        !r_responds(mgr, "rootFolderController")) {
+        ch_logf("[LAYOUT26] icon cache: selectors missing, not renewed\n");
+        return false;
+    }
+    uint64_t cache = r_msg2_main(mgr, "iconImageCache", 0, 0, 0, 0);
+    RC_SBIconImageInfo have = {0};
+    if (!r_last_main_ok() || !r_responds(cache, "iconImageInfo") || !rc_read_icon_info(cache, &have)) {
+        ch_logf("[LAYOUT26] icon cache: size not readable, not renewed\n");
+        return false;
+    }
+    if (rc_info_equal(&have, want)) return false;   // already this size
+    uint64_t root = r_msg2_main(mgr, "rootFolderController", 0, 0, 0, 0);
+    if (!r_last_main_ok() || !r_responds(root, "setIconImageCache:")) return false;
+
+    // Key-value coding clears the field on the main thread with the right
+    // retain/release. It raises for an unknown key, so check the field first.
+    uint64_t cls = r_dlsym_call(R_TIMEOUT, "object_getClass", mgr, 0, 0, 0, 0, 0, 0, 0);
+    uint64_t name = cls ? r_alloc_str("_iconImageCache") : 0;
+    uint64_t ivar = name ? r_dlsym_call(R_TIMEOUT, "class_getInstanceVariable",
+                                        cls, name, 0, 0, 0, 0, 0, 0) : 0;
+    if (name) r_free(name);
+    uint64_t key = ivar ? r_cfstr("iconImageCache") : 0;
+    if (!key) {
+        ch_logf("[LAYOUT26] icon cache: field missing, not renewed\n");
+        return false;
+    }
+    r_msg2_main(mgr, "setValue:forKey:", 0, key, 0, 0);
+    r_release(key);
+
+    RC_SBIconImageInfo got = {0};
+    cache = r_msg2_main(mgr, "iconImageCache", 0, 0, 0, 0);
+    if (!r_last_main_ok() || !r_responds(cache, "iconImageInfo") ||
+        !rc_read_icon_info(cache, &got) || !rc_info_equal(&got, want)) {
+        ch_logf("[LAYOUT26] icon cache: still %.1f pt (NOT verified)\n", got.width);
+        return false;
+    }
+    r_msg2_main(root, "setIconImageCache:", cache, 0, 0, 0);
+    bool ok = r_last_main_ok();
+    ch_logf("[LAYOUT26] icon cache: %.1f -> %.1f pt%s\n", have.width, got.width,
+           ok ? "" : " (root folder not updated)");
+    return true;
+}
+
+// Returns false with *unavailable = true when nothing was changed and the
+// caller should use the per-page fallback.
+static bool ds_layout26_apply_shared(uint64_t ctrl, uint64_t mgr,
+                                     const RC_UIEdgeInsets *homeExtra, const RC_UIEdgeInsets *dockExtra,
+                                     double homeScale, double dockScale, bool *unavailable)
+{
+    *unavailable = true;
+    uint64_t provider = rc_list_layout_provider(ctrl, mgr);
+    uint64_t dockLV = rc_dock_list_view(ctrl, mgr);
+    if (!r_responds(provider, "layoutForIconLocation:")) {
+        ch_logf("[LAYOUT26] no Home Screen layout provider\n");
+        return false;
+    }
+
+    struct { const char *location; NSString *where; bool dock; uint64_t cfg;
+             RC_SBIconImageInfo info; RC_UIEdgeInsets insets; } t[] = {
+        { "SBIconLocationRoot",            @"Home",        false },
+        { "SBIconLocationRootWithWidgets", @"HomeWidgets", false },
+        { "SBIconLocationDock",            @"Dock",        true  },
+    };
+    enum { N = sizeof(t) / sizeof(t[0]) };
+    // Read everything first: nothing is touched unless all of it is readable.
+    for (int i = 0; i < N; i++) {
+        t[i].cfg = rc_layout_config_for_location(provider, t[i].location);
+        if (!t[i].cfg && i == 1) continue;   // no separate widget layout: fine
+        if (!t[i].cfg || !rc_read_icon_info(t[i].cfg, &t[i].info) ||
+            !rc_read_insets(t[i].cfg, &t[i].insets)) {
+            ch_logf("[LAYOUT26] %s: shared layout configuration not usable\n", t[i].location);
+            return false;
+        }
+        if (i == 1 && t[1].cfg == t[0].cfg) t[1].cfg = 0;   // same object: set it once
+    }
+
+    enum { LV_CAP = 64 };
+    uint64_t lvs[LV_CAP];
+    int nlv = rc_root_page_list_views(mgr, lvs, LV_CAP - 1);
+    if (nlv == 0) { ch_logf("[LAYOUT26] no live pages found\n"); return false; }
+    if (dockLV) lvs[nlv++] = dockLV;
+    if (!r_responds(lvs[0], "removeAllIconViews") || !r_responds(lvs[0], "layoutIconsNow")) {
+        ch_logf("[LAYOUT26] list views can't be rebuilt\n");
+        return false;
+    }
+
+    RC_SBIconImageInfo cacheInfo = {0};
+    bool haveCacheInfo = false;
+    if (r_responds(mgr, "iconImageCache")) {
+        uint64_t cache = r_msg2_main(mgr, "iconImageCache", 0, 0, 0, 0);
+        if (r_last_main_ok() && r_is_objc_ptr(cache) && r_responds(cache, "iconImageInfo")) {
+            haveCacheInfo = rc_read_icon_info(cache, &cacheInfo);
+        }
+    }
+
+    *unavailable = false;
+    bool ok = true;
+    bool anyChanged = false;
+    for (int i = 0; i < N; i++) {
+        if (!t[i].cfg) continue;
+        RC_SBIconImageInfo info = rc_scaled_icon_info_for_location(
+            provider, t[i].cfg, t[i].location, t[i].dock ? dockScale : homeScale,
+            t[i].where, "LAYOUT26", &cacheInfo, haveCacheInfo);
+        RC_UIEdgeInsets insets = rc_padded_insets(&t[i].insets, t[i].dock ? dockExtra : homeExtra,
+                                                  t[i].where);
+        // Identity scale / zero padding on a stock layout must not tear down
+        // and rebuild every Home page. Only touch and rebuild when a value
+        // actually differs from what SpringBoard already has.
+        if (rc_info_equal(&t[i].info, &info) && rc_insets_equal(&t[i].insets, &insets)) {
+            ch_logf("[LAYOUT26] %s unchanged icon=%.1f insets=T%.1f/L%.1f/B%.1f/R%.1f\n",
+                   t[i].location, info.width, insets.top, insets.left, insets.bottom, insets.right);
+            continue;
+        }
+        anyChanged = true;
+        rc_set_icon_info_on(t[i].cfg, 0, &info, /*async=*/false);
+        rc_set_insets_on(t[i].cfg, 0, &insets);
+        // The read-back decides, not the setters' replies.
+        RC_SBIconImageInfo gotInfo = {0};
+        RC_UIEdgeInsets gotInsets = {0};
+        bool set = rc_read_icon_info(t[i].cfg, &gotInfo) && rc_info_equal(&gotInfo, &info) &&
+                   rc_read_insets(t[i].cfg, &gotInsets) && rc_insets_equal(&gotInsets, &insets);
+        ch_logf("[LAYOUT26] %s icon=%.1f insets=T%.1f/L%.1f/B%.1f/R%.1f%s\n", t[i].location,
+               gotInfo.width, gotInsets.top, gotInsets.left, gotInsets.bottom, gotInsets.right,
+               set ? "" : " (NOT verified)");
+        ok = set && ok;
+    }
+
+    // Before the rebuild, so the new icon views get the new cache.
+    RC_SBIconImageInfo homeInfo = {0};
+    bool preload = rc_read_icon_info(t[0].cfg, &homeInfo) &&
+                   ds_layout26_renew_icon_cache(mgr, &homeInfo);
+    if (!anyChanged && !preload) {
+        ch_logf("[LAYOUT26] shared layout already at requested values; skipping rebuild\n");
+        return ok;
+    }
+
+    // Icon views keep the size they were built with. Let each page build new
+    // ones; resizing the old ones in place left blank dock icons on iOS 26.
+    for (int i = 0; i < nlv; i++) {
+        ok = ds_layout26_clear_page_overrides(lvs[i]) && ok;
+        r_msg2_main(lvs[i], "removeAllIconViews", 0, 0, 0, 0);
+        ok = r_last_main_ok() && ok;
+        r_msg2_main(lvs[i], "layoutIconsNow", 0, 0, 0, 0);
+        ok = r_last_main_ok() && ok;
+        rc_report_progress(i + 1, nlv, i + 1, nlv);
+    }
+    if (preload) {
+        // Runs in the background, nearest pages first, as after a respring.
+        r_msg2_main(mgr, "_precacheDataForRootIcons", 0, 0, 0, 0);
+        ch_logf("[LAYOUT26] icon preload %s\n", r_last_main_ok() ? "started" : "not confirmed");
+    }
+    ch_logf("[LAYOUT26] shared layout applied, %d list view(s) rebuilt ok=%d\n", nlv, ok);
+    return ok;
+}
+
 static bool ch_layout_apply_in_session_ios26(double exL, double exR, double exT, double exB,
-                                                    double dockExL, double dockExR,
-                                                    double homeScale, double dockScale)
+                                             double dockExL, double dockExR,
+                                             double homeScale, double dockScale)
 {
     ch_logf("[LAYOUT26] home=+L%.1f/R%.1f/T%.1f/B%.1f dock=+L%.1f/R%.1f homeScale=%.2f dockScale=%.2f\n",
            exL, exR, exT, exB, dockExL, dockExR, homeScale, dockScale);
 
     uint64_t clsListView = r_class("SBIconListView");
     if (!clsListView) { ch_logf("[LAYOUT26] SBIconListView class missing\n"); return false; }
-    uint64_t clsInv = r_class("NSInvocation");
 
     // Resolve dock list view up front so we can identify it by pointer
     // instead of relying on -[SBIconListView isDock] (which returns NO
@@ -835,6 +1332,14 @@ static bool ch_layout_apply_in_session_ios26(double exL, double exR, double exT,
     uint64_t mgr  = rc_icon_manager_for(ctrl);
     uint64_t dockLV = rc_dock_list_view(ctrl, mgr);
     if (dockLV) ch_logf("[LAYOUT26] dockListView=0x%llx\n", dockLV);
+
+    RC_UIEdgeInsets homeExtra = { .top = exT, .left = exL, .bottom = exB, .right = exR };
+    RC_UIEdgeInsets dockExtra = { .top = 0.0, .left = dockExL, .bottom = 0.0, .right = dockExR };
+    bool unavailable = false;
+    bool sharedOK = ds_layout26_apply_shared(ctrl, mgr, &homeExtra, &dockExtra,
+                                             homeScale, dockScale, &unavailable);
+    if (!unavailable) return sharedOK;
+    ch_logf("[LAYOUT26] falling back to per-page adjustments; new pages stay stock\n");
 
     enum { LV_CAP = 64 };
     uint64_t lvs[LV_CAP];
@@ -847,6 +1352,9 @@ static bool ch_layout_apply_in_session_ios26(double exL, double exR, double exT,
     if (nlv == 0) return false;
 
     bool anyOk = false;
+    bool ios27 = ds_layout_ios_major() >= 27;
+    bool allOk27 = true;
+    if (ios27 && (homeScale != 1.0 || dockScale != 1.0)) allOk27 = ds_layout27_force_icon_scaling();
 
     // Establish the "canonical" home page size — the most common (w,h) among
     // the collected SBIconListViews. Everything that matches this size is
@@ -909,6 +1417,17 @@ static bool ch_layout_apply_in_session_ios26(double exL, double exR, double exT,
                 ch_logf("[LAYOUT26]   skip non-page list view {%.1fx%.1f}\n", w, h);
                 continue;
             }
+        }
+
+        if (ios27) {
+            RC_UIEdgeInsets extra = isDock
+                ? (RC_UIEdgeInsets){ .top = 0.0, .left = dockExL, .bottom = 0.0, .right = dockExR }
+                : (RC_UIEdgeInsets){ .top = exT, .left = exL, .bottom = exB, .right = exR };
+            bool ok = ds_layout27_apply_list_view(lv, isDock ? "dock" : "home", &extra,
+                                                  isDock ? dockScale : homeScale);
+            anyOk |= ok;
+            allOk27 &= ok;
+            continue;
         }
 
         // ---- Page-internal grid scale (visible "spacing" + "scale") ----
@@ -994,7 +1513,7 @@ static bool ch_layout_apply_in_session_ios26(double exL, double exR, double exT,
             }
         }
     }
-    return anyOk;
+    return ios27 ? (anyOk && allOk27) : anyOk;
 }
 
 bool ch_layout_apply_in_session(double exL, double exR, double exT, double exB,
@@ -1019,6 +1538,7 @@ bool ch_layout_apply_in_session(double exL, double exR, double exT, double exB,
 
 bool ch_layout_restore_in_session(void)
 {
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:kRCLayoutIconRadiusKey];
     // The pre-iOS-26 path restores the documented native insets (60/27/100/27
     // and 16/16) and uses the native icon-image records captured before the
     // first scale apply. The iOS-26 path receives zero extras and unit scales,

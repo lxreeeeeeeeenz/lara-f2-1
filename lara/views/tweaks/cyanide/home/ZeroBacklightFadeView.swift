@@ -22,7 +22,7 @@ struct ZeroBacklightFadeView: View {
                                      disabled: !mgr.rcready, running: running) {
                     undo()
                 }
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("Zero Backlight Fade")
@@ -38,6 +38,7 @@ struct ZeroBacklightFadeView: View {
             running = false
             status = ok ? L("Backlight fade zeroed.")
                         : L("Zero Backlight Fade failed. Check the log.")
+            if ok { TweakProfileStore.shared.update { $0.zeroBacklightFade = true } }
         }
     }
 
@@ -49,6 +50,7 @@ struct ZeroBacklightFadeView: View {
         } completion: { _ in
             running = false
             status = L("Undo completed.")
+            TweakProfileStore.shared.update { $0.zeroBacklightFade = false }
         }
     }
 }

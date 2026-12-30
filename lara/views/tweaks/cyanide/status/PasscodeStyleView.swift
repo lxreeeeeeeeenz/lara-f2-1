@@ -55,7 +55,7 @@ struct PasscodeStyleView: View {
                     Label(L("Refresh Preview"), systemImage: "arrow.clockwise")
                 }
                 .disabled(!mgr.sbxready)
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Style Digits"), icon: "circle.grid.3x3.fill")) {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
@@ -92,7 +92,7 @@ struct PasscodeStyleView: View {
                 } label: {
                     Label(L("Clear All Keys"), systemImage: "xmark.circle")
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Apply"), icon: "checkmark.circle")) {
                 Button {
@@ -110,7 +110,7 @@ struct PasscodeStyleView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Original Backups"), icon: "externaldrive")) {
                 HStack {
@@ -136,7 +136,7 @@ struct PasscodeStyleView: View {
                     Label(L("Discard Original Backups"), systemImage: "trash")
                 }
                 .disabled(backupCount == 0)
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }

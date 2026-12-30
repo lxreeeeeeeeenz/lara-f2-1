@@ -29,7 +29,7 @@ struct LocationServicesView: View {
                 } label: {
                     Label(L("Refresh State"), systemImage: "arrow.clockwise")
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
@@ -48,7 +48,7 @@ struct LocationServicesView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }

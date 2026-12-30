@@ -40,7 +40,7 @@ struct CarPlayWithoutSiriView: View {
                                      disabled: !enabled || !mgr.dsready, running: running) {
                     lift(manual: true)
                 }
-            }
+            }.laraCardRow()
             Section(header: HeaderLabel(text: "Automation", icon: "link")) {
                 Text(L("URL: cyanide://carplay or lara://carplay"))
                     .font(.footnote)
@@ -48,7 +48,7 @@ struct CarPlayWithoutSiriView: View {
                 Text(L("Shortcuts action: \"CarPlay without Siri\" (requires lara already running with kernel access)."))
                     .font(.footnote)
                     .foregroundColor(.secondary)
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("CarPlay without Siri")
@@ -82,6 +82,7 @@ struct CarPlayWithoutSiriView: View {
                 running = false
                 switch result {
                 case 0:
+                    TweakProfileStore.shared.setExtraSavedActive("carPlayNoSiri", active: true)
                     status = L("CarPlay works without Siri until the car disconnects.")
                 case 1:
                     status = L("CarPlay isn't connected right now. Apply again while the car shows \"CarPlay Not Available\".")

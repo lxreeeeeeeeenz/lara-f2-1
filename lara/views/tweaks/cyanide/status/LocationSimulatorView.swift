@@ -35,7 +35,7 @@ struct LocationSimulatorView: View {
                 TextField(L("Altitude (m)"), text: $altText).keyboardType(.numbersAndPunctuation)
                 TextField(L("Horizontal Accuracy (m)"), text: $haccText).keyboardType(.numbersAndPunctuation)
                 TextField(L("Vertical Accuracy (m)"), text: $vaccText).keyboardType(.numbersAndPunctuation)
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Presets"), icon: "mappin.and.ellipse")) {
                 ForEach(presets, id: \.0) { p in
@@ -44,7 +44,7 @@ struct LocationSimulatorView: View {
                         lonText = p.2
                     }
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Host Process"), icon: "app.connected.to.app.below.fill")) {
                 TextField(L("Host process"), text: $host)
@@ -52,7 +52,7 @@ struct LocationSimulatorView: View {
                     .autocorrectionDisabled()
                 Toggle(L("Launch host if needed (Maps)"), isOn: $launchHost)
                 Toggle(L("Also target strict hosts"), isOn: $strictHosts)
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Actions"), icon: "wrench.and.screwdriver")) {
                 Button {
@@ -74,11 +74,11 @@ struct LocationSimulatorView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(footer: Text(L("Requires Apple Maps installed and set up when using Maps as the host. Only apps that respect simulated locations will use this point."))) {
                 EmptyView()
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }
@@ -100,6 +100,7 @@ struct LocationSimulatorView: View {
             DispatchQueue.main.async {
                 working = false
                 status = ok ? L("Simulation started.") : L("Simulation failed. Check the log.")
+                TweakProfileStore.shared.setExtraSavedActive("locationSim", active: ok)
                 mgr.logmsg("[LocationSim] apply ok=\(ok)")
             }
         }
@@ -114,6 +115,7 @@ struct LocationSimulatorView: View {
             DispatchQueue.main.async {
                 working = false
                 status = ok ? L("Restore request sent.") : L("Restore failed. Check the log.")
+                if ok { TweakProfileStore.shared.setExtraSavedActive("locationSim", active: false) }
                 mgr.logmsg("[LocationSim] stop ok=\(ok)")
             }
         }

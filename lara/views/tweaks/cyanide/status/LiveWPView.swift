@@ -36,7 +36,7 @@ struct LiveWPView: View {
                 if !status.isEmpty {
                     Text(status).font(.caption).foregroundColor(.secondary)
                 }
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: L("Playback"), icon: "play.rectangle")) {
                 Button {
@@ -69,7 +69,7 @@ struct LiveWPView: View {
                     Label(L("Stop / Restore Wallpaper"), systemImage: "stop.fill")
                 }
                 .disabled(!mgr.rcready)
-            }
+            }.laraCardRow()
 
             CyanideStatusLogBox()
         }
@@ -110,6 +110,10 @@ struct LiveWPView: View {
             let ok = work(proc)
             DispatchQueue.main.async {
                 status = ok ? LF("%@ succeeded.", label) : LF("%@ failed. Check the log.", label)
+                if ok {
+                    if label == L("Apply") { enabled = true }
+                    else if label == L("Stop") { enabled = false }
+                }
                 mgr.logmsg("[LiveWP] \(label) ok=\(ok)")
             }
         }

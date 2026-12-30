@@ -60,14 +60,14 @@ struct DaemonManagerView: View {
                 HeaderLabel(text: "Status", icon: "gearshape.2.fill")
             } footer: {
                 Text("Switched on means the service may run. Tap Save to write launchd's disabled.plist. Changes take effect after a restart. Most daemons only run while something needs them, so \"not running\" doesn't mean disabled.")
-            }
+            }.laraCardRow()
 
             ForEach(DaemonCatalog.groups.filter { !$0.advanced }) { group in
                 Section {
                     NavigationLink(destination: DaemonGroupView(group: group, model: model)) {
                         DaemonGroupRow(group: group, model: model)
                     }
-                }
+                }.laraCardRow()
             }
 
             Section {
@@ -89,7 +89,7 @@ struct DaemonManagerView: View {
                 HeaderLabel(text: "Advanced", icon: "exclamationmark.triangle")
             } footer: {
                 Text("Advanced groups include services other parts of iOS rely on. Only labels in this catalog are ever written.")
-            }
+            }.laraCardRow()
         }
         .navigationTitle("Daemon Manager")
         .toolbar {
@@ -233,7 +233,7 @@ struct DaemonGroupView: View {
                     }
                     Text("Switched on means the daemon may run. Changes are written when you tap Save and take effect after a restart. Most daemons only run while something needs them, so \"not running\" doesn't mean disabled.")
                 }
-            }
+            }.laraCardRow()
         }
         .navigationTitle(group.title)
         .navigationBarTitleDisplayMode(.inline)

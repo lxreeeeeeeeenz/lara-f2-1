@@ -26,18 +26,18 @@ struct HomeLayoutExtrasView: View {
                 slider("Extra Right", value: $extraRight, range: -40...80)
                 slider("Extra Top", value: $extraTop, range: -60...120)
                 slider("Extra Bottom", value: $extraBottom, range: -60...120)
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Dock Padding", icon: "dock.rectangle"),
                     footer: Text("Extra left/right inset on top of the stock Dock inset (16).")) {
                 slider("Dock Extra Left", value: $dockLeft, range: -16...80)
                 slider("Dock Extra Right", value: $dockRight, range: -16...80)
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Per-Icon Scaling", icon: "arrow.up.left.and.arrow.down.right")) {
                 slider("Home Icon Scale %", value: $homeScale, range: 50...150, step: 1)
                 slider("Dock Icon Scale %", value: $dockScale, range: 50...150, step: 1)
-            }
+            }.laraCardRow()
 
             Section(header: HeaderLabel(text: "Actions", icon: "wrench.and.screwdriver")) {
                 CyanideHomeRunButton(title: "Apply Layout Extras", systemImage: "checkmark.circle",
@@ -48,7 +48,7 @@ struct HomeLayoutExtrasView: View {
                                      disabled: !mgr.rcready, running: running) {
                     restore()
                 }
-            }
+            }.laraCardRow()
 
             CyanideHomeStatusBanner(text: status)
         }
@@ -82,6 +82,7 @@ struct HomeLayoutExtrasView: View {
             running = false
             status = ok ? L("Layout applied. On iOS 26+ the transform may reset after rotation or a page swipe.")
                         : L("Layout apply failed. Check the log.")
+            if ok { TweakProfileStore.shared.update { $0.homeLayoutExtrasEnabled = true } }
         }
     }
 
@@ -93,6 +94,7 @@ struct HomeLayoutExtrasView: View {
         } completion: { ok in
             running = false
             status = ok ? L("Stock layout restored.") : L("Restore failed. Check the log.")
+            if ok { TweakProfileStore.shared.update { $0.homeLayoutExtrasEnabled = false } }
         }
     }
 }

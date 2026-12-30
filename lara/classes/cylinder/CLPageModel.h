@@ -100,6 +100,17 @@ struct CLEntry {
                              rows:(NSUInteger)rows
                         iconCount:(NSUInteger)iconCount;
 
+/// Builds the page from a real SpringBoard layout: `geometry` holds
+/// centerX, centerY, width, height per icon (page coordinates) and `grid`
+/// holds row, column per icon. Used by the live home screen bake.
+- (instancetype)initWithPageWidth:(double)width
+                           height:(double)height
+                          columns:(NSUInteger)columns
+                             rows:(NSUInteger)rows
+                        iconCount:(NSUInteger)iconCount
+                         geometry:(const double *)geometry
+                             grid:(const int *)grid;
+
 - (void)prepareForFrame;
 - (void)finishFrame;
 - (void)restoreLayout;

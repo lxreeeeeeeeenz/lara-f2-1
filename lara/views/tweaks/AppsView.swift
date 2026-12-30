@@ -59,8 +59,9 @@ struct AppsView: View {
             "/var/containers/Bundle/Application"
         ]
 
+        let testkey = "com.apple.installd.validatedByFreeProfile"
         var seen: Set<String> = []
-        var processed = 0
+        var bundles: [String] = []
 
         for root in roots {
             guard let entries = try? fm.contentsOfDirectory(atPath: root) else { continue }
@@ -85,50 +86,89 @@ struct AppsView: View {
                     let mp = bundlepath + "/embedded.mobileprovision"
                     guard access(mp, F_OK) == 0 else { continue }
 
-                    let testkey = "com.apple.installd.validatedByFreeProfile"
-                    
-                    let success = mgr.apfsown(path: bundlepath, uid: 501, gid: 501)
-                    if !success {
-                        mgr.logmsg("(sbx) failed to set ownership on: \(bundlepath)")
+                    var stBefore = stat()
+                    let beforeFl = stat(bundlepath, &stBefore) == 0 ? stBefore.st_flags : 0
+
+                    let ownRc = mgr.apfsown(path: bundlepath, uid: 501, gid: 501)
+                    let modRc = bundlepath.withCString { apfs_mod($0, UInt16(S_IFDIR | 0o755)) }
+                    let flagRc = bundlepath.withCString { apfs_clear_immutable($0) }
+                    var stAfter = stat()
+                    let afterFl = stat(bundlepath, &stAfter) == 0 ? stAfter.st_flags : 0
+                    if !ownRc || modRc != 0 || flagRc != 0 {
+                        mgr.logmsg("(sbx) apfs_own/mod/flags on \(bundlepath): own=\(ownRc ? 0 : -1) mod=\(modRc) flags=\(flagRc) fl=0x\(String(beforeFl, radix: 16))->0x\(String(afterFl, radix: 16))")
                     } else {
-                        mgr.logmsg("(sbx) set ownership on: \(bundlepath)")
+                        mgr.logmsg("(sbx) set ownership+mode+flags on: \(bundlepath) fl=0x\(String(beforeFl, radix: 16))->0x\(String(afterFl, radix: 16))")
                     }
 
-                    errno = 0
-                    let rc = removexattr(bundlepath, testkey, 0)
-                    if rc == 0 {
-                        mgr.logmsg("(sbx) removed xattr on: \(bundlepath)")
-                        processed += 1
-                    } else {
-                        let code = errno
-
-                        if code == ENOATTR {
-                            mgr.logmsg("(sbx) xattr already missing: \(bundlepath)")
-                            processed += 1
-                        } else {
-                            let err = String(cString: strerror(code))
-                            mgr.logmsg("(sbx) removexattr failed \(bundlepath) | errno=\(code) | \(err)")
-                        }
-                    }
-
-                    errno = 0
-                    let size = getxattr(bundlepath, testkey, nil, 0, 0, 0)
-                    if size < 0 && errno == ENOATTR {
-                        mgr.logmsg("(sbx) verified removal: \(bundlepath)")
-                    } else {
-                        mgr.logmsg("(sbx) xattr still exists on: \(bundlepath)")
-                    }
+                    bundles.append(bundlepath)
                 }
             }
         }
-        
-        mgr.logmsg("(sbx) processed \(processed) app(s)")
 
-        if processed == 0 {
+        guard !bundles.isEmpty else {
+            mgr.logmsg("(sbx) processed 0 app(s)")
             mgr.logmsg("(sbx) no eligible app found for xattr test")
+            return
+        }
+
+        var results: [String: Int] = [:]
+        var pending: [String] = []
+        for bundlepath in bundles {
+            errno = 0
+            let rc = removexattr(bundlepath, testkey, 0)
+            if rc == 0 {
+                results[bundlepath] = 0
+            } else if errno == ENOATTR {
+                results[bundlepath] = Int(ENOATTR)
+            } else {
+                pending.append(bundlepath)
+            }
+        }
+
+        if pending.isEmpty {
+            self.finish3apbypass(bundles: bundles, key: testkey, results: results)
+            return
+        }
+
+        mgr.logmsg("(sbx) direct removexattr denied for \(pending.count) app(s); trying privileged host...")
+        mgr.sbxRemovexattrViaHost(pending, key: testkey) { hostResults in
+            if let hostResults {
+                for (path, rc) in hostResults {
+                    results[path] = rc
+                }
+            }
+            self.finish3apbypass(bundles: bundles, key: testkey, results: results)
         }
     }
-    
+
+    private func finish3apbypass(bundles: [String], key testkey: String, results: [String: Int]) {
+        var processed = 0
+        for bundlepath in bundles {
+            let rc = results[bundlepath] ?? -1
+            if rc == 0 {
+                mgr.logmsg("(sbx) removed xattr on: \(bundlepath)")
+                processed += 1
+            } else if rc == Int(ENOATTR) {
+                mgr.logmsg("(sbx) xattr already missing: \(bundlepath)")
+                processed += 1
+            } else {
+                let err = String(cString: strerror(Int32(rc)))
+                mgr.logmsg("(sbx) removexattr failed \(bundlepath) | errno=\(rc) | \(err)")
+            }
+
+            errno = 0
+            let size = getxattr(bundlepath, testkey, nil, 0, 0, 0)
+            if size < 0 && errno == ENOATTR {
+                mgr.logmsg("(sbx) verified removal: \(bundlepath)")
+            } else {
+                mgr.logmsg("(sbx) xattr still exists on: \(bundlepath)")
+            }
+        }
+
+        mgr.logmsg("(sbx) processed \(processed) app(s)")
+        self.scanappssbx()
+    }
+
     private func scanappssbx() {
         guard mgr.sbxready else {
             scannedapps = []
@@ -270,7 +310,7 @@ struct AppsView: View {
                 }
             } header: {
                 Text("Sideloaded Apps")
-            }
+            }.laraCardRow()
 
             Section {
                 Button {
@@ -281,7 +321,7 @@ struct AppsView: View {
                 }
             } footer: {
                 Text("Needs to be reapplied everytime you sideload a new app.")
-            }
+            }.laraCardRow()
         }
         .navigationTitle("3 App Bypass")
         .toolbar {

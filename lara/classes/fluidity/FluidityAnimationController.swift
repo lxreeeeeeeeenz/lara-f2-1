@@ -247,18 +247,48 @@ final class FluidityAnimationController: ObservableObject {
         case .disabled:
             phase = .idle
             statusText = L("Disabled — nothing was changed.")
+            TweakProfileStore.shared.setExtraSavedActive("fluidity", active: false)
         case .applied(let applied, let skipped):
             phase = .done
             statusText = LF("Applied to SpringBoard (%d updated, %d skipped).", applied, skipped)
+            if applied > 0 {
+                TweakProfileStore.shared.setExtraSavedActive("fluidity", active: true)
+            }
         case .reset(let restored, let skipped):
             phase = .done
             statusText = LF("Restored stock values (%d restored, %d skipped).", restored, skipped)
+            TweakProfileStore.shared.setExtraSavedActive("fluidity", active: false)
         case .read(let found, let missing):
             phase = .done
             statusText = LF("Read SpringBoard values (%d found, %d missing).", found, missing)
         case .failed(let message):
             phase = .failed
             statusText = LF("Failed: %@", message)
+        }
+    }
+
+    /// Reapply saved Fluidity settings on the current SpringBoard RemoteCall
+    /// session (used by Saved Tweaks batch engine).
+    static func reapplySaved(mgr: laramgr) -> (ok: Bool, message: String) {
+        guard mgr.rcready, let proc = mgr.sbProc else {
+            return (false, "Needs RemoteCall")
+        }
+        let defaults = UserDefaults.standard
+        let enabled = defaults.object(forKey: "fluidityEnabled") as? Bool ?? true
+        guard enabled else { return (false, "Fluidity is disabled") }
+        let openRaw = defaults.object(forKey: "fluidityOpenSpeed") as? Double ?? 0.70
+        let closeRaw = defaults.object(forKey: "fluidityCloseSpeed") as? Double ?? 0.70
+        let open = FluidityAnimationSpec.clampSpeed(openRaw)
+        let close = FluidityAnimationSpec.clampSpeed(closeRaw)
+        let syncHome = defaults.object(forKey: "fluiditySyncHome") as? Bool ?? true
+        let result = performApply(proc: proc, enabled: true, openSpeed: open, closeSpeed: close, syncHome: syncHome)
+        switch result.outcome {
+        case .applied(let applied, let skipped):
+            return (applied > 0, "Applied to \(applied) value(s), \(skipped) skipped")
+        case .failed(let message):
+            return (false, message)
+        default:
+            return (false, "Not applied")
         }
     }
 

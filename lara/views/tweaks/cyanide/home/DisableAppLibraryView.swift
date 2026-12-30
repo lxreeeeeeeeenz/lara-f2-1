@@ -22,7 +22,7 @@ struct DisableAppLibraryView: View {
                                      disabled: !mgr.rcready, running: running) {
                     undo()
                 }
-            }
+            }.laraCardRow()
             CyanideHomeStatusBanner(text: status)
         }
         .navigationTitle("Disable App Library")
@@ -38,6 +38,7 @@ struct DisableAppLibraryView: View {
             running = false
             status = ok ? L("App Library disabled for this SpringBoard session.")
                         : L("Disable App Library failed. Check the log.")
+            if ok { TweakProfileStore.shared.update { $0.disableAppLibrary = true } }
         }
     }
 
@@ -50,6 +51,7 @@ struct DisableAppLibraryView: View {
         } completion: { _ in
             running = false
             status = L("Undo completed. Respring if the App Library page is still hidden.")
+            TweakProfileStore.shared.update { $0.disableAppLibrary = false }
         }
     }
 }

@@ -23,7 +23,7 @@ struct dirtyZeroView: View {
                         mgr.respring()
                     })
                     Toggle("Enable Risky Tweaks", isOn: $enableRiskyTweaks)
-                }
+                }.laraCardRow()
                 
                 ListedTweaksSection
             }
@@ -31,15 +31,25 @@ struct dirtyZeroView: View {
         }
     }
     
+
+    private func dirtyZeroCompatible(_ tweak: ZeroTweak, _ ver: Double) -> Bool {
+        if ver >= tweak.minSupportedVersion && ver <= tweak.maxSupportedVersion { return true }
+        // iOS 27 reuses the iOS 26 material/catalog paths; treat 26.9 max as
+        // compatible with 27.x so supported tweaks are not hidden (#186).
+        if ver >= 27.0 && ver < 28.0 && tweak.maxSupportedVersion >= 26.0 && tweak.maxSupportedVersion < 27.0 { return true }
+        return false
+    }
+
     private var ListedTweaksSection: some View {
-        ForEach($tweakArray) { $section in
-            if (section.name == "Risky Tweaks" && enableRiskyTweaks) || section.name != "Risky Tweaks" {
-                // Section-header Buttons stopped receiving taps on iOS 26/27
-                // (issues #37/#42). Use a native DisclosureGroup row so the
-                // submenu expands reliably on every supported iOS version.
+        let ver = doubleSystemVersion()
+        return ForEach($tweakArray) { $section in
+            let visible = section.tweaks.filter {
+                dirtyZeroCompatible($0, ver) || weonadebugbuild_pjbweouttahereexclamationmark
+            }
+            if !visible.isEmpty && ((section.name == "Risky Tweaks" && enableRiskyTweaks) || section.name != "Risky Tweaks") {
                 DisclosureGroup(isExpanded: $section.isExpanded) {
                     ForEach($section.tweaks) { $tweak in
-                        if (doubleSystemVersion() >= tweak.minSupportedVersion && doubleSystemVersion() <= tweak.maxSupportedVersion) || weonadebugbuild_pjbweouttahereexclamationmark {
+                        if dirtyZeroCompatible(tweak, ver) || weonadebugbuild_pjbweouttahereexclamationmark {
                             PlainToggle(text: tweak.name, icon: tweak.icon, isOn: $tweak.isOn)
                         }
                     }
@@ -47,7 +57,7 @@ struct dirtyZeroView: View {
                     HStack {
                         HeaderLabel(text: section.name, icon: section.icon)
                         Spacer()
-                        Text("\(section.tweaks.count)")
+                        Text("\(visible.count)")
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .padding(.horizontal, 7)

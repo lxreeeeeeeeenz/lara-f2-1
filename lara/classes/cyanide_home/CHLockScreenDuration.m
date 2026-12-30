@@ -60,7 +60,7 @@ bool ch_extend_lockscreen_duration(long long seconds)
     uint64_t num = r_msg2_main(ud, "objectForKey:", key, 0, 0, 0);
     long long got = r_is_objc_ptr(num)
         ? (long long)r_msg2_main(num, "integerValue", 0, 0, 0, 0) : -1;
-    ch_logf("[DST:LSD] wrote pref; readback=%lld (respring to apply; persists)\n", got);
+    ch_logf("[DST:LSD] wrote pref; readback=%lld (applies without respring; persists)\n", got);
     return got == seconds;
 }
 
@@ -111,6 +111,6 @@ bool ch_clear_lockscreen_duration(void)
     r_msg2_main(ud, "synchronize", 0, 0, 0, 0);
     uint64_t num = r_msg2_main(ud, "objectForKey:", key, 0, 0, 0);
     bool removed = !r_is_objc_ptr(num);
-    ch_logf("[LSD] removed SBMinimumLockscreenIdleTime: %d (respring to apply)\n", removed);
+    ch_logf("[LSD] removed SBMinimumLockscreenIdleTime: %d (applies without respring)\n", removed);
     return removed;
 }

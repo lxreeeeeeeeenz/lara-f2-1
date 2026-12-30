@@ -11,8 +11,8 @@ import Combine
 
 final class UpdateCheckerLogic: ObservableObject {
     static let shared = UpdateCheckerLogic()
-    static let releasesAPI = "https://api.github.com/repos/Ping-2o/lara-f2/releases/latest"
-    static let releasesPage = "https://github.com/Ping-2o/lara-f2/releases"
+    static let releasesAPI = "https://api.github.com/repos/Eld3rly/lara-f2/releases/latest"
+    static let releasesPage = "https://github.com/Eld3rly/lara-f2/releases"
     static let skippedVersionKey = "lara.update.skippedVersion"
     static let snoozeUntilKey = "lara.update.snoozeUntil"
     static let lastCheckAtKey = "lara.update.lastCheckAt"
@@ -34,9 +34,23 @@ final class UpdateCheckerLogic: ObservableObject {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0"
     }
 
+    var currentBuild: Int {
+        Int((Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "") ?? 0
+    }
+
     private func normalize(_ tag: String) -> String {
         if tag.hasPrefix("v") || tag.hasPrefix("V") { return String(tag.dropFirst()) }
         return tag
+    }
+
+    // Better lara-f2 releases use tags like "v2.0.4-build92" (and legacy
+    // "v2.0.4-build85-a19"). Compare build numbers when both sides have one,
+    // otherwise fall back to marketing-version comparison.
+    private func releaseBuild(from tag: String) -> Int? {
+        let lower = tag.lowercased()
+        guard let range = lower.range(of: "-build") else { return nil }
+        let digits = lower[range.upperBound...].prefix { $0.isNumber }
+        return digits.isEmpty ? nil : Int(digits)
     }
 
     static func compareVersions(_ a: String, _ b: String) -> ComparisonResult {
@@ -77,7 +91,7 @@ final class UpdateCheckerLogic: ObservableObject {
         }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("lara-f2", forHTTPHeaderField: "User-Agent")
+        req.setValue("Better-lara-f2", forHTTPHeaderField: "User-Agent")
         let task = URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -101,18 +115,27 @@ final class UpdateCheckerLogic: ObservableObject {
                 }
                 let latest = self.normalize(tag)
                 let current = self.currentVersion
+                let build = self.currentBuild
                 self.latestVersion = latest
                 self.latestURL = htmlURL
                 self.releaseNotes = release["body"] as? String
                 let d = UserDefaults.standard
-                if Self.compareVersions(latest, current) != .orderedDescending {
+                let newer: Bool
+                if let latestBuild = self.releaseBuild(from: tag), build > 0 {
+                    newer = latestBuild > build
+                } else {
+                    newer = Self.compareVersions(latest, current) == .orderedDescending
+                }
+                if !newer {
                     self.updateAvailable = false
-                    self.status = manual ? "You're up to date (v\(current))." : "Up to date."
+                    let currentLabel = build > 0 ? "v\(current) build \(build)" : "v\(current)"
+                    self.status = manual ? "You're up to date (\(currentLabel))." : "Up to date."
                     self.markAutoCheckTimestamp()
                     return
                 }
                 self.updateAvailable = true
-                self.status = "Update available: v\(latest) (current v\(current))."
+                let currentLabel = build > 0 ? "v\(current) build \(build)" : "v\(current)"
+                self.status = "Update available: v\(latest) (current \(currentLabel))."
                 if !manual {
                     if d.string(forKey: Self.skippedVersionKey) == latest {
                         self.markAutoCheckTimestamp()

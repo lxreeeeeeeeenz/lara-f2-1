@@ -80,7 +80,7 @@ struct PasscodeRepoView: View {
                     }
                 } header: {
                     Text("Repos")
-                }
+                }.laraCardRow()
             }
             .navigationTitle("Passcode Repos")
             .toolbar {

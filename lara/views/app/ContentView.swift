@@ -10,13 +10,10 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @EnvironmentObject private var mgr: laramgr
-    @ObservedObject private var logger = globallogger
     @AppStorage("selectedMethod") private var selectedmethod: method = .hybrid
     @AppStorage("logsdisplaymode") private var selectedlogsdisplaymode: logsdisplaymode = .toolbar
-    @AppStorage("loggerNoBS") private var loggernobs: Bool = true
     
     @State private var showSettings: Bool = false
-    @State private var dlingkcache: Bool = false
     @State private var fetchingProfile: Bool = false
     
     init() {
@@ -26,14 +23,16 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             List {
+                DashboardHeader
                 AlertsSection
                 KRWSection
                 RCSection
+                SavedTweaksSection(mgr: mgr)
                 ActionsSection
                 DebugSection
-                InlineLogsSection
+                InlineLogsView()
             }
-            .navigationTitle("lara")
+            .navigationTitle("BETTER LARA F2")
             .toolbar {
                 if selectedlogsdisplaymode == .toolbar {
                     Button(action: {
@@ -49,7 +48,8 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $showSettings) {
-                SettingsView()
+                NavigationStack { SettingsView() }
+                    .environmentObject(mgr)
             }
         }
         .onAppear {
@@ -73,12 +73,50 @@ struct ContentView: View {
         }
     }
     
+    private var DashboardHeader: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 14) {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(LinearGradient(colors: [Color(red: 0.42, green: 0.25, blue: 0.95),
+                                                      Color(red: 0.12, green: 0.52, blue: 1.0)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 56, height: 56)
+                        .overlay(Image(systemName: "bolt.circle.fill")
+                            .font(.system(size: 27, weight: .semibold))
+                            .foregroundStyle(.white))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("BETTER LARA F2")
+                            .font(.system(.title3, weight: .bold))
+                        Text(L("iOS 27 customization toolkit"))
+                            .font(.caption).foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    Text(mgr.dsready ? L("Ready") : (mgr.dsrunning ? L("Running") : L("Setup")))
+                        .font(.caption2.weight(.bold))
+                        .foregroundColor(mgr.dsready ? .green : (mgr.dsrunning ? .blue : .orange))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background((mgr.dsready ? Color.green : (mgr.dsrunning ? Color.blue : Color.orange)).opacity(0.14), in: Capsule())
+                }
+                HStack(spacing: 8) {
+                    StatusPill(title: L("Exploit"), ok: mgr.dsready, busy: mgr.dsrunning)
+                    StatusPill(title: L("System"), ok: mgr.vfsready && mgr.sbxready, busy: mgr.vfsrunning || mgr.sbxrunning)
+                    StatusPill(title: L("RemoteCall"), ok: mgr.rcready, busy: mgr.rcrunning || mgr.sceneTransitioning)
+                }
+            }
+            .padding(.vertical, 4)
+        }.laraCardRow()
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+    }
+
     private var AlertsSection: some View {
         Section {
             if !mgr.hasOffsets {
                 PlainAlert(title: "No offsets found!", icon: "exclamationmark.triangle.fill", text: "Kernelcache offsets are missing. Click \"Run Exploit\" and then fetch the offsets.")
             }
-        }
+        }.laraCardRow()
     }
     
     private var KRWSection: some View {
@@ -142,112 +180,112 @@ struct ContentView: View {
                     .foregroundColor(mgr.dsfailed ? .red : .secondary)
             }
             
-            if !mgr.hasOffsets {
-                Button {
-                    guard !dlingkcache else { return }
-                    dlingkcache = true
+            if mgr.mteSafeMode && mgr.dsready {
+                Text(L("MTE hardware detected: socket-carrier-only mode; ANE DMA disabled."))
+                    .font(.caption2)
+                    .foregroundColor(.orange)
+            } else if mgr.mteDegradedMode && mgr.dsready {
+                Text(L("MTE hardware: socket carrier unavailable; ANE fallback active (may be unstable)."))
+                    .font(.caption2)
+                    .foregroundColor(.orange)
+            }
 
-                    DispatchQueue.global(qos: .userInitiated).async {
-                        let fetched = fetchkcache()
-
-                        if fetched {
-                            let dlkc = dlkcache()
-                            DispatchQueue.main.async {
-                                mgr.hasOffsets = dlkc
-                                dlingkcache = false
-                            }
-                            return
-                        }
-
-                        DispatchQueue.main.async {
-                            mgr.hasOffsets = false
-                            dlingkcache = false
-                        }
-                    }
-                } label: {
-                    if dlingkcache {
+            if selectedmethod == .hybrid {
+                LabeledContent(content: {
+                    if mgr.vfsready && mgr.sbxready {
+                        Image(systemName: "checkmark.circle")
+                    } else if mgr.vfsrunning || mgr.sbxrunning {
                         HStack {
-                            Text("Fetching Kernelcache...")
-                            Spacer()
+                            Text("Running...")
                             ProgressView()
                         }
-                    } else {
-                        Text("Fetch Kernelcache")
+                    } else if (mgr.vfsattempted && mgr.vfsfailed) || (mgr.sbxattempted && mgr.sbxfailed) {
+                        Image(systemName: "xmark.circle")
                     }
-                }
-                .disabled(dlingkcache || !mgr.dsready)
-            } else {
-                if selectedmethod == .hybrid {
-                    LabeledContent(content: {
-                        if mgr.vfsready && mgr.sbxready {
-                            Image(systemName: "checkmark.circle")
-                        } else if mgr.vfsrunning || mgr.sbxrunning {
-                            HStack {
-                                Text("Running...")
-                                ProgressView()
-                            }
-                        } else if (mgr.vfsattempted && mgr.vfsfailed) || (mgr.sbxattempted && mgr.sbxfailed) {
-                            Image(systemName: "xmark.circle")
-                        }
-                    }) {
-                        Button("Initialize System", action: {
-                            mgr.vfsinit { _ in
-                                mgr.sbxescape()
-                            }
-                        })
-                        .disabled(!mgr.hasOffsets || !mgr.dsready || mgr.vfsrunning || mgr.sbxrunning || (mgr.vfsready && mgr.sbxready))
-                    }
-                }
-                
-                // initalize vfs
-                if selectedmethod == .vfs {
-                    LabeledContent(content: {
-                        if mgr.vfsready {
-                            Image(systemName: "checkmark.circle")
-                        } else if mgr.vfsrunning {
-                            HStack {
-                                Text("\(Int(mgr.dsprogress * 100))%")
-                                ProgressView()
-                            }
-                        } else if mgr.vfsattempted && mgr.vfsfailed {
-                            Image(systemName: "xmark.circle")
-                        }
-                    }) {
-                        Button("Initialize VFS", action: {
-                            mgr.vfsinit()
-                        })
-                        .disabled(!mgr.dsready || mgr.vfsready || mgr.vfsrunning || isdebugged())
-                    }
-                }
-                
-                // escape sandbox
-                if selectedmethod == .sbx {
-                    LabeledContent(content: {
-                        if mgr.sbxready {
-                            Image(systemName: "checkmark.circle")
-                        } else if mgr.sbxrunning {
-                            HStack {
-                                Text("Running...")
-                                ProgressView()
-                            }
-                        } else if mgr.sbxattempted && mgr.sbxfailed {
-                            Image(systemName: "xmark.circle")
-                        }
-                    }) {
-                        Button("Escape Sandbox", action: {
+                }) {
+                    Button("Initialize System", action: {
+                        mgr.vfsinit { _ in
                             mgr.sbxescape()
-                        })
-                        .disabled(!mgr.dsready || mgr.sbxready || mgr.sbxrunning || isdebugged())
+                        }
+                    })
+                    .disabled(!mgr.hasOffsets || !mgr.dsready || mgr.vfsrunning || mgr.sbxrunning || (mgr.vfsready && mgr.sbxready))
+                }
+                // VFS-only path for A19 MTE devices / Font Overwrite:
+                // separate row so the two buttons never render as one
+                // combined "Initialize System Font Overwrite" label.
+                LabeledContent(content: {
+                    if mgr.vfsready {
+                        Image(systemName: "checkmark.circle")
+                    } else if mgr.vfsrunning {
+                        HStack {
+                            Text("Running...")
+                            ProgressView()
+                        }
+                    } else if mgr.vfsattempted && mgr.vfsfailed {
+                        Image(systemName: "xmark.circle")
+                    }
+                }) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Button(L("Font Overwrite")) {
+                            mgr.vfsinit()
+                        }
+                        .disabled(!mgr.hasOffsets || !mgr.dsready || mgr.vfsrunning || mgr.sbxrunning || mgr.vfsready)
+                        Text(L("VFS only (skips sandbox escape)"))
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
                     }
                 }
             }
+            
+            // initalize vfs
+            if selectedmethod == .vfs {
+                LabeledContent(content: {
+                    if mgr.vfsready {
+                        Image(systemName: "checkmark.circle")
+                    } else if mgr.vfsrunning {
+                        HStack {
+                            Text("\(Int(mgr.dsprogress * 100))%")
+                            ProgressView()
+                        }
+                    } else if mgr.vfsattempted && mgr.vfsfailed {
+                        Image(systemName: "xmark.circle")
+                    }
+                }) {
+                    Button("Initialize VFS", action: {
+                        mgr.vfsinit()
+                    })
+                    .disabled(!mgr.dsready || mgr.vfsready || mgr.vfsrunning || isdebugged())
+                }
+            }
+            
+            // escape sandbox
+            if selectedmethod == .sbx {
+                LabeledContent(content: {
+                    if mgr.sbxready {
+                        Image(systemName: "checkmark.circle")
+                    } else if mgr.sbxrunning {
+                        HStack {
+                            Text("Running...")
+                            ProgressView()
+                        }
+                    } else if mgr.sbxattempted && mgr.sbxfailed {
+                        Image(systemName: "xmark.circle")
+                    }
+                }) {
+                    Button("Escape Sandbox", action: {
+                        mgr.sbxescape()
+                    })
+                    .disabled(!mgr.dsready || mgr.sbxready || mgr.sbxrunning || isdebugged())
+                }
+            }
+        
         } header: {
             HeaderLabel(text: "Kernel Read Write", icon: "externaldrive")
         } footer: {
             if isdebugged() {
                 Text("Not available while a debugger is attached.")
             }
-        }
+        }.laraCardRow()
     }
     
     private var RCSection: some View {
@@ -257,17 +295,22 @@ struct ContentView: View {
                 // init remotecall
                 LabeledContent(content: {
                     if mgr.rcready {
-                        Image(systemName: "checkmark.circle")
-                    } else if mgr.rcrunning {
+                        if mgr.sbProc?.isBroken == true {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundColor(.orange)
+                        } else {
+                            Image(systemName: "checkmark.circle")
+                        }
+                    } else if mgr.sceneTransitioning || mgr.rcrunning {
                         HStack {
-                            Text("Running...")
+                            Text(mgr.sceneTransitioning ? "Resuming…" : "Running...")
                             ProgressView()
                         }
                     } else if mgr.rcfailed {
                         Image(systemName: "xmark.circle")
                     }
                 }) {
-                    Button("Initalize RemoteCall", action: {
+                    Button("Initialize RemoteCall", action: {
                         mgr.rcinit(process: "SpringBoard", migbypass: false) { success in
                             if success {
                                 mgr.logmsg("rc init succeeded!")
@@ -279,7 +322,7 @@ struct ContentView: View {
                             }
                         }
                     })
-                    .disabled(!mgr.dsready || isdebugged() || mgr.rcrunning || mgr.rcready)
+                    .disabled(!mgr.dsready || mgr.sceneTransitioning || isdebugged() || mgr.rcrunning || mgr.rcready)
                 }
                 
                 // destroy remotecall
@@ -295,6 +338,11 @@ struct ContentView: View {
                     if let error = mgr.rcLastError ?? mgr.sbProc?.lastError {
                         Text(LF("Error: %@", String(describing: error)))
                             .foregroundColor(.red)
+                    }
+                    if mgr.sbProc?.isBroken == true {
+                        Text("This RemoteCall session is faulted and cannot be reused. Tap Respring, then Initialize RemoteCall again.")
+                            .foregroundColor(.orange)
+                            .fontWeight(.semibold)
                     }
                     if RemoteCall.isLiveContainerRuntime() && !RemoteCall.isLiveProcessRuntime() {
                         Text("RemoteCall needs a PAC-enabled LiveContainer launch context. The main exploit may still work when RemoteCall is unavailable.")
@@ -313,7 +361,7 @@ struct ContentView: View {
                     }
                 }
                 .font(.footnote)
-            }
+            }.laraCardRow()
             #endif
         }
     }
@@ -333,7 +381,7 @@ struct ContentView: View {
                     exit(0)
                 })
             }
-        }
+        }.laraCardRow()
     }
     
     private var DebugSection: some View {
@@ -351,14 +399,42 @@ struct ContentView: View {
                                 .font(.system(.body, design: .monospaced))
                                 .foregroundColor(.secondary)
                         }
-                    }
+                    }.laraCardRow()
                 }
             }
         }
     }
 
-    @ViewBuilder
-    private var InlineLogsSection: some View {
+}
+
+private struct StatusPill: View {
+    let title: String
+    let ok: Bool
+    let busy: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(ok ? Color.green : (busy ? Color.blue : Color.secondary.opacity(0.45)))
+                .frame(width: 7, height: 7)
+            Text(title)
+                .font(.caption2.weight(.semibold))
+                .foregroundColor(ok ? .primary : .secondary)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+    }
+}
+
+// Separate observer so a new stdout line invalidates only the log section,
+// not the whole Applying screen (and the other tab's retained views).
+private struct InlineLogsView: View {
+    @ObservedObject private var logger = globallogger
+    @AppStorage("logsdisplaymode") private var selectedlogsdisplaymode: logsdisplaymode = .toolbar
+    @AppStorage("loggerNoBS") private var loggernobs: Bool = true
+
+    var body: some View {
         if selectedlogsdisplaymode == .content {
             Section {
                 ScrollView {
@@ -386,19 +462,19 @@ struct ContentView: View {
                     }
                 }
                 .frame(height: 250)
-                
+
                 Button("Copy All") {
                     UIPasteboard.general.string = logger.logs.joined(separator: "\n\n")
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 }
-                
+
                 Button("Clear") {
                     logger.clear()
                 }
                 .foregroundColor(.red)
             } header: {
                 HeaderLabel(text: "Logs", icon: "terminal")
-            }
+            }.laraCardRow()
         }
     }
 }
